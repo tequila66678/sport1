@@ -8,7 +8,7 @@
            TAB: 各班对比（默认主页）
            ============================================ -->
       <el-tab-pane label="各班对比" name="comparison">
-        <div class="ctx-note"><span class="ctx-dot"></span> 中考满分（默认口径）· 近一月最好，超期取最近一次 · 中考总分 = 长跑(必考) + 其余最好2项，满分 30</div>
+        <div class="ctx-note"><span class="ctx-dot"></span> {{ comparisonNote }}</div>
         <el-select v-model="comparisonEventIds" multiple placeholder="中考满分 · 按单项筛选" @change="onComparisonChange" style="width:100%;margin-bottom:12px" size="default" collapse-tags>
           <el-option v-for="o in comparisonEventOptions" :key="o.value" :label="o.label" :value="o.value" />
         </el-select>
@@ -24,8 +24,9 @@
                 <thead><tr>
                   <th>年级</th><th>班级</th><th>年级名次</th>
                   <th>人数</th><th>男/女</th><th>有成绩</th><th>缺考</th>
-                  <th>平均分(/30)</th><th>满分</th><th>29-28分</th><th>27-25分</th>
-                  <th>≤25分</th><th>满分率</th>
+                  <th>平均分(/{{ comparisonScale }})</th>
+                  <th v-for="b in comparisonBands" :key="b">{{ b }}</th>
+                  <th>满分率</th>
                 </tr></thead>
                 <tbody>
                   <tr v-for="c in g.classes" :key="c.class_id">
@@ -55,7 +56,7 @@
            TAB: 年级对比（初一~初三总览）
            ============================================ -->
       <el-tab-pane label="年级对比" name="grade">
-        <div class="ctx-note"><span class="ctx-dot"></span> 中考满分（默认口径）· 近一月最好，超期取最近一次 · 中考总分 = 长跑(必考) + 其余最好2项，满分 30</div>
+        <div class="ctx-note"><span class="ctx-dot"></span> {{ comparisonNote }}</div>
         <el-select v-model="comparisonEventIds" multiple placeholder="中考满分 · 按单项筛选" @change="onComparisonChange" style="width:100%;margin-bottom:12px" size="default" collapse-tags>
           <el-option v-for="o in comparisonEventOptions" :key="o.value" :label="o.label" :value="o.value" />
         </el-select>
@@ -65,8 +66,9 @@
             <thead><tr>
               <th>年级</th><th>名次</th>
               <th>班级数</th><th>人数</th><th>男/女</th><th>有成绩</th><th>缺考</th>
-              <th>平均分(/30)</th><th>满分</th><th>29-28分</th><th>27-25分</th>
-              <th>≤25分</th><th>满分率</th>
+              <th>平均分(/{{ comparisonScale }})</th>
+              <th v-for="b in comparisonBands" :key="b">{{ b }}</th>
+              <th>满分率</th>
             </tr></thead>
             <tbody>
               <tr v-for="g in gradeSummary" :key="g.grade">
@@ -287,6 +289,9 @@ const gradeOptions = computed(() => [...new Set(classes.value.map(c => c.grade))
 const comparisonEventIds = ref(['zhongkao'])
 const comparisonGroups = ref(null)
 const gradeSummary = ref(null)
+// 档位口径：中考满分 = 30 分制（满分/29-28/27-25/≤25），单项 = 10 分制（满分/8-9/6-7/≤5）
+const comparisonScale = ref(30)
+const comparisonBands = ref(['满分', '29-28分', '27-25分', '≤25分'])
 const comparisonEventOptions = computed(() => {
   // 中考满分是默认口径，也是最前面一个可选项（与 demo 一致）
   const opts = [{ value: 'zhongkao', label: '中考满分' }]
@@ -308,6 +313,19 @@ function onComparisonChange(val) {
   }
   loadComparison()
 }
+
+/** 当前筛选口径的可读名称，用于顶部说明文字 */
+const comparisonScopeLabel = computed(() => {
+  const vals = comparisonEventIds.value
+  if (!vals.length || vals.includes('zhongkao')) return '中考满分'
+  return vals.map(v => comparisonEventOptions.value.find(o => o.value === v)?.label || v).join(' + ')
+})
+
+const comparisonNote = computed(() => (
+  comparisonScale.value === 30
+    ? '中考满分（默认口径）· 近一月最好，超期取最近一次 · 中考总分 = 长跑(必考) + 其余最好2项，满分 30'
+    : `${comparisonScopeLabel.value}（单项口径）· 近一月最好，超期取最近一次 · 按该项得分统计，满分 ${comparisonScale.value}`
+))
 
 // Class stats
 const statsClassId = ref(null)
@@ -372,6 +390,11 @@ async function loadComparison() {
   const res = await api.get('/scores/class-comparison', { params })
   comparisonGroups.value = res.data.groups
   gradeSummary.value = res.data.grade_summary
+  // 后端按口径返回档位（30 分制 / 10 分制），表头与说明随之切换
+  if (res.data.mode) {
+    comparisonScale.value = res.data.mode.scale
+    comparisonBands.value = res.data.mode.bands
+  }
   // 年级对比的风险分析依赖 grade-stats，提前备好数据
   if (gradeStatsList.value === null) loadGradeStats()
 }

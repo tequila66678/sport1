@@ -738,6 +738,41 @@ def class_comparison(
         n = re.search(r'\d+', name or '')
         return prefix * 100 + int(n.group()) if n and prefix else 0
 
+    # 档位随口径变化：
+    #   中考满分（不筛项目）= 长跑 + 其余最好2项，单生满分 30 → 满分 / 29-28 / 27-25 / ≤25
+    #   选了单项或长跑 = 只计该项目，单生满分 10 → 满分 / 8-9 / 6-7 / ≤5
+    if event_id_list:
+        mand_selected = [e for e in events if e.id in mandatory_event_ids]
+        other_selected = [e for e in events if e.id not in mandatory_event_ids]
+        counted_items = (1 if mand_selected else 0) + min(2, len(other_selected))
+        counted_items = counted_items or 1
+    else:
+        counted_items = 3
+    scale = 10 * counted_items
+
+    if scale == 30:
+        band_labels = ["满分", "29-28分", "27-25分", "≤25分"]
+
+        def _band_of(t):
+            if t >= 30:
+                return 0
+            if t >= 28:
+                return 1
+            if t >= 25:
+                return 2
+            return 3
+    else:
+        band_labels = ["满分", f"{scale - 2}-{scale - 1}分", f"{scale - 4}-{scale - 3}分", f"≤{scale - 5}分"]
+
+        def _band_of(t):
+            if t >= scale:
+                return 0
+            if t >= scale - 2:
+                return 1
+            if t >= scale - 4:
+                return 2
+            return 3
+
     rows = []
     for cls in classes:
         students = students_by_class.get(cls.id, [])
@@ -748,7 +783,10 @@ def class_comparison(
         )
         ok = len(totals)
         male = sum(1 for s in students if getattr(s.gender, 'value', s.gender) == 'M')
-        full = sum(1 for t in totals if t >= 30)
+        counts = [0, 0, 0, 0]
+        for t in totals:
+            counts[_band_of(t)] += 1
+        full = counts[0]
         rows.append({
             "class_id": cls.id,
             "grade": cls.grade,
@@ -761,9 +799,9 @@ def class_comparison(
             "abs": len(students) - ok,
             "avg": round(sum(totals) / ok, 2) if ok else 0,
             "full": full,
-            "d29": sum(1 for t in totals if 28 <= t <= 29),
-            "d27": sum(1 for t in totals if 25 <= t <= 27),
-            "dle": sum(1 for t in totals if t < 25),
+            "d29": counts[1],
+            "d27": counts[2],
+            "dle": counts[3],
             "rate": round(full / ok * 100) if ok else 0,
         })
 
@@ -819,7 +857,16 @@ def class_comparison(
             "rank": g["rank"],
         })
 
-    return {"groups": groups, "grade_summary": grade_summary}
+    return {
+        "groups": groups,
+        "grade_summary": grade_summary,
+        "mode": {
+            "scale": scale,
+            "bands": band_labels,
+            "items": counted_items,
+            "unit": "中考总分" if scale == 30 else "单项分",
+        },
+    }
 
 
 @router.get("/school-stats")
