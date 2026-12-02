@@ -259,4 +259,5 @@ async def serve_frontend(full_path: str):
     if os.path.isfile(file_path):
         return FileResponse(file_path)
     from fastapi.responses import HTMLResponse
-    return HTMLResponse(_render_index_html())
+    # 入口页必须不缓存：否则部署后浏览器仍按旧 HTML 加载旧 chunk，改了代码看不到变化
+    return HTMLResponse(_render_index_html(), headers={"Cache-Control": "no-store, max-age=0"})
