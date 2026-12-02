@@ -140,7 +140,7 @@
           <div class="kpi-grid">
             <div class="kpi-card indigo">
               <div class="kpi-label">预测中考均分</div>
-              <div class="kpi-value-row"><span class="kpi-value">{{ classStats.predicted_avg_score ?? '--' }}</span><span class="kpi-unit">/ 30</span></div>
+              <div class="kpi-value-row"><span class="kpi-value">{{ classStats.predicted_avg_score ?? '--' }}</span><span class="kpi-unit">/ {{ classStats.scale || 30 }}</span></div>
               <div class="kpi-sub">班级均分</div>
             </div>
             <div class="kpi-card gold">

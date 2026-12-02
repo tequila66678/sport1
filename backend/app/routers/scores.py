@@ -123,6 +123,27 @@ def _score_distribution(totals: list, participants: int) -> dict:
         "buckets": [{"label": k, "count": v} for k, v in buckets.items()]
     }
 
+def _score_distribution_scaled(totals: list, participants: int, scale: int) -> dict:
+    """按当前口径分档：30 分制沿用原 5 档；其余（单项 10 分制）按 满分 / 9 / 8 / 及以下。"""
+    if scale == 30:
+        return _score_distribution(totals, participants)
+    buckets = {f"{scale}(满分)": 0, f"{scale - 1}分": 0, f"{scale - 2}分": 0, f"{scale - 3}分及以下": 0}
+    keys = list(buckets)
+    for t in totals:
+        if t >= scale:
+            buckets[keys[0]] += 1
+        elif t >= scale - 1:
+            buckets[keys[1]] += 1
+        elif t >= scale - 2:
+            buckets[keys[2]] += 1
+        else:
+            buckets[keys[3]] += 1
+    return {
+        "full_score_rate": round(buckets[keys[0]] / participants * 100, 1) if participants else 0,
+        "buckets": [{"label": k, "count": v} for k, v in buckets.items()]
+    }
+
+
 def _get_previous_score(db: Session, student_db_id: int, event_id: int, current_date: date) -> Optional[Score]:
     return (
         db.query(Score)
@@ -427,8 +448,16 @@ def class_stats(
     pass_count = sum(1 for t in all_scores_list if max_per_student > 0 and t / max_per_student >= 6)
 
     # 中考总分 = 长跑(必考)最好成绩 + 其余项目最好2项之和
+    # 口径：不筛项目 = 3 项 30 分制；选了单项/长跑 = 1 项 10 分制
+    if event_id_list:
+        counted_items = 1 if any(e.id in mandatory_event_ids for e in events) else 0
+        counted_items += min(2, len([e for e in events if e.id not in mandatory_event_ids]))
+        counted_items = counted_items or 1
+    else:
+        counted_items = 3
+    scale = 10 * counted_items
     total_scores_3best = _calc_top3_scores(student_event_scores, mandatory_event_ids)
-    dist = _score_distribution(total_scores_3best, n_participants)
+    dist = _score_distribution_scaled(total_scores_3best, n_participants, scale)
     predicted_avg_score = round(sum(total_scores_3best) / len(total_scores_3best), 1) if total_scores_3best else 0
 
     # Risk events for this class
@@ -465,6 +494,7 @@ def class_stats(
         "predicted_avg_score": predicted_avg_score,
         "excellent_rate": round(excellent_count / n_participants * 100, 1) if n_participants else 0,
         "pass_rate": round(pass_count / n_participants * 100, 1) if n_participants else 0,
+        "scale": scale,
         "full_score_rate": dist["full_score_rate"],
         "score_distribution": dist["buckets"],
         "event_avgs": event_avgs,
