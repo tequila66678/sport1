@@ -761,6 +761,18 @@ def class_comparison(
             if t >= 25:
                 return 2
             return 3
+    elif scale == 10:
+        # 单项口径按「一分一档」：满分 / 9 分 / 8 分 / ≤7 分
+        band_labels = ["满分", "9分", "8分", "≤7分"]
+
+        def _band_of(t):
+            if t >= 10:
+                return 0
+            if t >= 9:
+                return 1
+            if t >= 8:
+                return 2
+            return 3
     else:
         band_labels = ["满分", f"{scale - 2}-{scale - 1}分", f"{scale - 4}-{scale - 3}分", f"≤{scale - 5}分"]
 
