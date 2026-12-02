@@ -5,6 +5,8 @@ alembic==1.13.2
 python-jose[cryptography]==3.3.0
 bcrypt==4.1.3
 pg8000==1.31.5
+# pg8000 1.31.x 依赖 scramp 的 make_channel_binding；旧版 scramp 会导致启动失败
+scramp==1.4.5
 python-multipart==0.0.12
 openpyxl==3.1.5
 pydantic==2.9.2
