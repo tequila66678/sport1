@@ -692,6 +692,112 @@ def export_student_scores(
         headers={"Content-Disposition": f"attachment; filename=student_{student_id}_scores.xlsx"}
     )
 
+@router.get("/class-comparison")
+def class_comparison(
+    event_ids: Optional[str] = Query(None),
+    db: Session = Depends(get_db),
+    current: Admin = Depends(get_current_admin)
+):
+    """各班总分对比：按年级分组的班级对照表。
+
+    口径与班级详情一致：近一个月最好，超期回退最近一次（跳过手滑 0 分）；
+    中考总分 = 长跑(800/1000 必考) + 其余最好 2 项，满分 30。
+    班级编码：初一=29xx、初二=28xx、初三=27xx（如初一3班 → 2903）。
+    年级展示顺序：初三 → 初二 → 初一。
+    """
+    import re
+
+    sid = _get_admin_school(current)
+    event_id_list = [int(x) for x in event_ids.split(",")] if event_ids else None
+    events = _maybe_filter(db.query(SportEvent), SportEvent, sid).order_by(SportEvent.sort_order).all()
+    # 必考项：长跑 800/1000 米（从全校全部项目中识别，不受项目筛选影响）
+    mandatory_event_ids = {e.id for e in events if '800' in e.name or '1000' in e.name}
+    if event_id_list:
+        events = [e for e in events if e.id in event_id_list]
+
+    all_students = _maybe_filter(db.query(Student).join(Class), Class, sid).all()
+    classes = _maybe_filter(db.query(Class), Class, sid).all()
+    all_scores = _maybe_filter(db.query(Score), Score, sid).all()
+    best = _pick_best_or_recent(all_scores)
+
+    selected_event_ids = {e.id for e in events}
+    student_event_scores = defaultdict(dict)
+    for (st_id, eid), sc in best.items():
+        if eid in selected_event_ids:
+            student_event_scores[st_id][eid] = sc.earned_score
+
+    students_by_class = defaultdict(list)
+    for s in all_students:
+        students_by_class[s.class_id].append(s)
+
+    # 班级编码：优先取 grade 里的 20xx 届；否则按中文年级映射
+    grade_code = {"初一": 29, "初二": 28, "初三": 27}
+    def _class_code(grade, name):
+        m = re.search(r'20(\d{2})', grade or '')
+        prefix = int(m.group(1)) if m else grade_code.get((grade or '').strip(), 0)
+        n = re.search(r'\d+', name or '')
+        return prefix * 100 + int(n.group()) if n and prefix else 0
+
+    rows = []
+    for cls in classes:
+        students = students_by_class.get(cls.id, [])
+        cls_ids = {s.id for s in students}
+        totals = _calc_top3_scores(
+            {k: v for k, v in student_event_scores.items() if k in cls_ids},
+            mandatory_event_ids
+        )
+        ok = len(totals)
+        male = sum(1 for s in students if getattr(s.gender, 'value', s.gender) == 'M')
+        full = sum(1 for t in totals if t >= 30)
+        rows.append({
+            "class_id": cls.id,
+            "grade": cls.grade,
+            "label": f"{cls.grade}{cls.name}",
+            "code": _class_code(cls.grade, cls.name),
+            "n": len(students),
+            "m": male,
+            "f": len(students) - male,
+            "ok": ok,
+            "abs": len(students) - ok,
+            "avg": round(sum(totals) / ok, 2) if ok else 0,
+            "full": full,
+            "d29": sum(1 for t in totals if 28 <= t <= 29),
+            "d27": sum(1 for t in totals if 25 <= t <= 27),
+            "dle": sum(1 for t in totals if t < 25),
+            "rate": round(full / ok * 100) if ok else 0,
+        })
+
+    groups_by_grade = defaultdict(list)
+    for r in rows:
+        groups_by_grade[r["grade"]].append(r)
+
+    groups = []
+    for grade_name, grows in groups_by_grade.items():
+        grows.sort(key=lambda r: (-r["avg"], r["code"]))
+        for i, r in enumerate(grows):
+            # 无成绩的班级不参与排名
+            r["gr"] = i + 1 if r["ok"] else None
+        scored = [r for r in grows if r["ok"]]
+        groups.append({
+            "grade": grade_name,
+            "count": len(grows),
+            "avg": round(sum(r["avg"] for r in scored) / len(scored), 2) if scored else 0,
+            "classes": grows,
+        })
+
+    # 年级顺序：届别小的在前（初三 27xx → 初二 28xx → 初一 29xx）
+    def _grade_order(g):
+        nums = [c["code"] // 100 for c in g["classes"] if c["code"]]
+        return min(nums) if nums else 99
+    groups.sort(key=_grade_order)
+
+    for i, g in enumerate(groups):
+        g["rank"] = i + 1
+        g["total"] = len(groups)
+
+    return {"groups": groups}
+
+
 @router.get("/school-stats")
 def school_stats(
     event_ids: Optional[str] = Query(None),
