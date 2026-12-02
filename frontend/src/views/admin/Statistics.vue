@@ -60,6 +60,53 @@
       </el-tab-pane>
 
       <!-- ============================================
+           TAB: 各班对比
+           ============================================ -->
+      <el-tab-pane label="各班对比" name="comparison">
+        <div class="ctx-note"><span class="ctx-dot"></span> 中考满分（默认口径）· 近一月最好，超期取最近一次 · 中考总分 = 长跑(必考) + 其余最好2项，满分 30</div>
+        <el-select v-model="comparisonEventIds" multiple placeholder="中考满分（默认）· 按单项筛选" @change="loadComparison" style="width:100%;margin-bottom:12px" size="default" collapse-tags>
+          <el-option v-for="o in comparisonEventOptions" :key="o.value" :label="o.label" :value="o.value" />
+        </el-select>
+
+        <div v-if="comparisonGroups && comparisonGroups.length">
+          <div v-for="g in comparisonGroups" :key="g.grade" class="grade-block">
+            <div class="grade-label">
+              <span class="grade-dot"></span>{{ g.grade }}
+              <span class="group-meta">· {{ g.count }} 个班 · 年级平均 {{ g.avg }} 分 · 年级名次 {{ g.rank }}/{{ g.total }}</span>
+            </div>
+            <div class="cmp-table-wrap">
+              <table class="cmp-table">
+                <thead><tr>
+                  <th>年级</th><th>班级</th><th>年级名次</th>
+                  <th>人数</th><th>男/女</th><th>有成绩</th><th>缺考</th>
+                  <th>平均分(/30)</th><th>满分</th><th>29-28分</th><th>27-25分</th>
+                  <th>≤25分</th><th>满分率</th>
+                </tr></thead>
+                <tbody>
+                  <tr v-for="c in g.classes" :key="c.class_id">
+                    <td>{{ g.grade }}</td>
+                    <td class="cmp-code">{{ c.code }}</td>
+                    <td><span class="cmp-rank" :class="c.gr ? 'r' + c.gr : ''">{{ c.gr ? c.gr + '/' + g.count : '-' }}</span></td>
+                    <td>{{ c.n }}</td>
+                    <td>{{ c.m }}/{{ c.f }}</td>
+                    <td>{{ c.ok }}</td>
+                    <td :class="{ 'absent-warn': c.abs }">{{ c.abs }}</td>
+                    <td>{{ c.avg }}</td>
+                    <td>{{ c.full }}</td><td>{{ c.d29 }}</td><td>{{ c.d27 }}</td><td>{{ c.dle }}</td>
+                    <td><div class="cmp-bar-wrap">
+                      <span class="cmp-bar-val">{{ c.rate }}%</span>
+                      <span class="cmp-bar-track"><span class="cmp-bar-fill" :style="{ width: Math.min(100, c.rate) + '%' }"></span></span>
+                    </div></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+        <div v-else class="empty-hint">暂无数据，请先录入成绩</div>
+      </el-tab-pane>
+
+      <!-- ============================================
            TAB: 班级详情
            ============================================ -->
       <el-tab-pane label="班级详情" name="class">
@@ -223,6 +270,21 @@ const gradeEventIds = ref([])
 const gradeStatsList = ref(null)
 const gradeOptions = computed(() => [...new Set(classes.value.map(c => c.grade))].sort())
 
+// Class comparison（各班对比）
+const comparisonEventIds = ref([])
+const comparisonGroups = ref(null)
+const comparisonEventOptions = computed(() => {
+  const opts = []
+  const longRunIds = []
+  for (const e of events.value) {
+    if (e.name.includes('800') || e.name.includes('1000')) { longRunIds.push(e.id); continue }
+    opts.push({ value: e.id, label: e.name })
+  }
+  // 800/1000 合并为「长跑」放在单项最前，中考满分本身是默认口径不占选项
+  if (longRunIds.length) opts.unshift({ value: 'long-run', label: '长跑', ids: longRunIds })
+  return opts
+})
+
 // Class stats
 const statsClassId = ref(null)
 const statsEventIds = ref([])
@@ -256,6 +318,7 @@ onMounted(async () => {
 
 function onTabChange(tab) {
   if (tab === 'grade') loadGradeStats()
+  if (tab === 'comparison') loadComparison()
 }
 
 async function loadGradeStats() {
@@ -263,6 +326,22 @@ async function loadGradeStats() {
   if (gradeEventIds.value.length) params.event_ids = gradeEventIds.value.join(',')
   const res = await api.get('/scores/grade-stats', { params })
   gradeStatsList.value = res.data
+}
+
+async function loadComparison() {
+  const ids = []
+  for (const v of comparisonEventIds.value) {
+    if (v === 'long-run') {
+      const opt = comparisonEventOptions.value.find(o => o.value === 'long-run')
+      ids.push(...(opt?.ids || []))
+    } else {
+      ids.push(v)
+    }
+  }
+  const params = {}
+  if (ids.length) params.event_ids = ids.join(',')
+  const res = await api.get('/scores/class-comparison', { params })
+  comparisonGroups.value = res.data.groups
 }
 
 async function loadClassStats() {
@@ -531,6 +610,35 @@ h3 { color: var(--text-a); }
 .student-avatar-sm.male { background: #818cf8; }
 .student-avatar-sm.female { background: #ec4899; }
 .score-drop { color: var(--red); font-weight: 600; }
+
+/* ===== Class comparison table ===== */
+.group-meta { font-size: 11px; font-weight: 400; color: var(--text-c); margin-left: 6px; }
+.cmp-table-wrap { background: var(--bg-card); border: 1px solid var(--border-sub); border-radius: 14px; overflow-x: auto; }
+.cmp-table { border-collapse: collapse; width: 100%; min-width: 1180px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.cmp-table th {
+  background: #0f1e35; color: var(--text-b); font-weight: 600; font-size: 11px;
+  padding: 10px 8px; text-align: center; white-space: nowrap; border-bottom: 1px solid var(--border);
+}
+.cmp-table th:nth-child(1), .cmp-table th:nth-child(2),
+.cmp-table td:nth-child(1), .cmp-table td:nth-child(2) { text-align: left; }
+.cmp-table td { padding: 9px 8px; text-align: center; border-bottom: 1px solid var(--border-sub); white-space: nowrap; color: var(--text-a); }
+.cmp-table tbody tr:last-child td { border-bottom: none; }
+.cmp-table tbody tr:nth-child(even) { background: rgba(255,255,255,.015); }
+.cmp-table tbody tr:hover { background: var(--bg-hover); }
+.cmp-code { color: var(--cyan); font-weight: 600; }
+.cmp-rank {
+  display: inline-block; min-width: 32px; padding: 2px 7px;
+  border-radius: 10px; font-size: 11px; font-weight: 700;
+  color: var(--text-b); background: rgba(148,163,184,.12);
+}
+.cmp-rank.r1 { color: var(--gold); background: rgba(245,158,11,.16); }
+.cmp-rank.r2 { color: #cbd5e1; background: rgba(203,213,225,.12); }
+.cmp-rank.r3 { color: #d97706; background: rgba(217,119,6,.12); }
+.absent-warn { color: var(--red); font-weight: 600; }
+.cmp-bar-wrap { display: flex; align-items: center; gap: 7px; min-width: 150px; }
+.cmp-bar-val { width: 44px; text-align: right; font-weight: 600; }
+.cmp-bar-track { flex: 1; height: 6px; background: #162942; border-radius: 3px; overflow: hidden; }
+.cmp-bar-fill { display: block; height: 100%; background: var(--indigo); border-radius: 3px; }
 
 /* Grade block */
 .grade-block { margin-bottom: 24px; }
