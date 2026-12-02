@@ -795,7 +795,31 @@ def class_comparison(
         g["rank"] = i + 1
         g["total"] = len(groups)
 
-    return {"groups": groups}
+    # 年级总览：把每个年级的所有班聚合，供「年级对比」tab 做初一~初三横向比较
+    grade_summary = []
+    for g in groups:
+        cs = g["classes"]
+        n = sum(c["n"] for c in cs)
+        ok = sum(c["ok"] for c in cs)
+        full = sum(c["full"] for c in cs)
+        grade_summary.append({
+            "grade": g["grade"],
+            "classes_count": len(cs),
+            "n": n,
+            "m": sum(c["m"] for c in cs),
+            "f": sum(c["f"] for c in cs),
+            "ok": ok,
+            "abs": sum(c["abs"] for c in cs),
+            "avg": g["avg"],
+            "full": full,
+            "d29": sum(c["d29"] for c in cs),
+            "d27": sum(c["d27"] for c in cs),
+            "dle": sum(c["dle"] for c in cs),
+            "rate": round(full / ok * 100) if ok else 0,
+            "rank": g["rank"],
+        })
+
+    return {"groups": groups, "grade_summary": grade_summary}
 
 
 @router.get("/school-stats")
