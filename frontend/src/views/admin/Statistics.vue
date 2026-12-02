@@ -9,6 +9,13 @@
            ============================================ -->
       <el-tab-pane label="各班对比" name="comparison">
         <div class="ctx-note"><span class="ctx-dot"></span> {{ comparisonNote }}</div>
+        <div class="basis-row">
+          <el-radio-group v-model="comparisonBasis" size="small" @change="loadComparison">
+            <el-radio-button value="recent">近期状态</el-radio-button>
+            <el-radio-button value="pb">PB 个人最好</el-radio-button>
+          </el-radio-group>
+          <span class="basis-hint">{{ comparisonBasis === 'pb' ? '取历史最高，不看成绩时间' : '近一月最好，超期取最近一次' }}</span>
+        </div>
         <el-select v-model="comparisonEventIds" multiple placeholder="中考满分 · 按单项筛选" @change="onComparisonChange" style="width:100%;margin-bottom:12px" size="default" collapse-tags>
           <el-option v-for="o in comparisonEventOptions" :key="o.value" :label="o.label" :value="o.value" />
         </el-select>
@@ -57,6 +64,13 @@
            ============================================ -->
       <el-tab-pane label="年级对比" name="grade">
         <div class="ctx-note"><span class="ctx-dot"></span> {{ comparisonNote }}</div>
+        <div class="basis-row">
+          <el-radio-group v-model="comparisonBasis" size="small" @change="loadComparison">
+            <el-radio-button value="recent">近期状态</el-radio-button>
+            <el-radio-button value="pb">PB 个人最好</el-radio-button>
+          </el-radio-group>
+          <span class="basis-hint">{{ comparisonBasis === 'pb' ? '取历史最高，不看成绩时间' : '近一月最好，超期取最近一次' }}</span>
+        </div>
         <el-select v-model="comparisonEventIds" multiple placeholder="中考满分 · 按单项筛选" @change="onComparisonChange" style="width:100%;margin-bottom:12px" size="default" collapse-tags>
           <el-option v-for="o in comparisonEventOptions" :key="o.value" :label="o.label" :value="o.value" />
         </el-select>
@@ -290,6 +304,8 @@ const comparisonEventIds = ref(['zhongkao'])
 const comparisonGroups = ref(null)
 const gradeSummary = ref(null)
 // 档位口径：中考满分 = 30 分制（满分/29-28/27-25/≤25），单项 = 10 分制（满分/8-9/6-7/≤5）
+// 取分口径：recent = 近期状态（近一月最好，超期取最近一次）；pb = 个人历史最好
+const comparisonBasis = ref('recent')
 const comparisonScale = ref(30)
 const comparisonBands = ref(['满分', '29-28分', '27-25分', '≤25分'])
 const comparisonEventOptions = computed(() => {
@@ -321,10 +337,17 @@ const comparisonScopeLabel = computed(() => {
   return vals.map(v => comparisonEventOptions.value.find(o => o.value === v)?.label || v).join(' + ')
 })
 
+/** 取分口径说明，拼进顶部注释 */
+const comparisonBasisText = computed(() => (
+  comparisonBasis.value === 'pb'
+    ? 'PB 个人最好（历史最高，不看成绩时间）'
+    : '近期状态（近一月最好，超期取最近一次）'
+))
+
 const comparisonNote = computed(() => (
   comparisonScale.value === 30
-    ? '中考满分（默认口径）· 近一月最好，超期取最近一次 · 中考总分 = 长跑(必考) + 其余最好2项，满分 30'
-    : `${comparisonScopeLabel.value}（单项口径）· 近一月最好，超期取最近一次 · 按该项得分统计，满分 ${comparisonScale.value}`
+    ? `中考满分 · ${comparisonBasisText.value} · 中考总分 = 长跑(必考) + 其余最好2项，满分 30`
+    : `${comparisonScopeLabel.value}（单项口径）· ${comparisonBasisText.value} · 按该项得分统计，满分 ${comparisonScale.value}`
 ))
 
 // Class stats
@@ -385,7 +408,7 @@ async function loadComparison() {
       ids.push(v)
     }
   }
-  const params = {}
+  const params = { basis: comparisonBasis.value }
   if (ids.length) params.event_ids = ids.join(',')
   const res = await api.get('/scores/class-comparison', { params })
   comparisonGroups.value = res.data.groups
@@ -580,6 +603,13 @@ h3 { color: var(--text-a); }
   font-size: 11px; color: var(--text-c); margin-bottom: 16px;
 }
 .ctx-dot { width: 4px; height: 4px; border-radius: 50%; background: var(--cyan); opacity: 0.5; }
+
+/* 取分口径切换（近期状态 / PB 个人最好） */
+.basis-row {
+  display: flex; align-items: center; gap: 10px;
+  margin-bottom: 10px; flex-wrap: wrap;
+}
+.basis-hint { font-size: 11px; color: var(--text-c); }
 
 /* Section label */
 .section-label {

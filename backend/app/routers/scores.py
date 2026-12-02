@@ -71,6 +71,21 @@ def _pick_best_or_recent(scores, days=RECENT_WINDOW_DAYS):
     return best
 
 
+def _pick_all_time_best(scores):
+    """PB（个人最好成绩）口径：取每生每项目的历史最高分，不设时间窗口。
+
+    与 _pick_best_or_recent 的区别只有一条——不看成绩是否过期。
+    近期口径问的是「现在什么水平」，PB 口径问的是「曾经达到过多好」，
+    用于看绝对上限与进步空间。取 max 天然跳过手滑的 0 分。
+    Returns dict {(student_id, event_id): Score}"""
+    best = {}
+    for sc in scores:
+        key = (sc.student_id, sc.event_id)
+        if key not in best or sc.earned_score > best[key].earned_score:
+            best[key] = sc
+    return best
+
+
 def _pick_best_in_window_as_of(scores, as_of_date: date, days=30):
     """Same as _pick_best_in_window but uses a custom reference date (for trend calculation)."""
     cutoff = as_of_date - timedelta(days=days)
@@ -725,13 +740,16 @@ def export_student_scores(
 @router.get("/class-comparison")
 def class_comparison(
     event_ids: Optional[str] = Query(None),
+    basis: Optional[str] = Query("recent"),
     db: Session = Depends(get_db),
     current: Admin = Depends(get_current_admin)
 ):
     """各班总分对比：按年级分组的班级对照表。
 
-    口径与班级详情一致：近一个月最好，超期回退最近一次（跳过手滑 0 分）；
-    中考总分 = 长跑(800/1000 必考) + 其余最好 2 项，满分 30。
+    两种取分口径，由 basis 决定：
+      recent（默认）= 近期状态：近一个月最好，超期回退最近一次（跳过手滑 0 分）
+      pb            = 个人最好成绩：每生每项目取历史最高，不看时间
+    两种口径下中考总分都 = 长跑(800/1000 必考) + 其余最好 2 项，满分 30。
     班级编码：初一=29xx、初二=28xx、初三=27xx（如初一3班 → 2903）。
     年级展示顺序：初三 → 初二 → 初一。
     """
@@ -748,7 +766,8 @@ def class_comparison(
     all_students = _maybe_filter(db.query(Student).join(Class), Class, sid).all()
     classes = _maybe_filter(db.query(Class), Class, sid).all()
     all_scores = _maybe_filter(db.query(Score), Score, sid).all()
-    best = _pick_best_or_recent(all_scores)
+    use_pb = (basis or "recent").lower() == "pb"
+    best = _pick_all_time_best(all_scores) if use_pb else _pick_best_or_recent(all_scores)
 
     selected_event_ids = {e.id for e in events}
     student_event_scores = defaultdict(dict)
@@ -907,6 +926,8 @@ def class_comparison(
             "bands": band_labels,
             "items": counted_items,
             "unit": "中考总分" if scale == 30 else "单项分",
+            "basis": "pb" if use_pb else "recent",
+            "basis_label": "PB 个人最好" if use_pb else "近期状态",
         },
     }
 
