@@ -9,7 +9,7 @@
            ============================================ -->
       <el-tab-pane label="各班对比" name="comparison">
         <div class="ctx-note"><span class="ctx-dot"></span> 中考满分（默认口径）· 近一月最好，超期取最近一次 · 中考总分 = 长跑(必考) + 其余最好2项，满分 30</div>
-        <el-select v-model="comparisonEventIds" multiple placeholder="中考满分（默认）· 按单项筛选" @change="loadComparison" style="width:100%;margin-bottom:12px" size="default" collapse-tags>
+        <el-select v-model="comparisonEventIds" multiple placeholder="中考满分 · 按单项筛选" @change="onComparisonChange" style="width:100%;margin-bottom:12px" size="default" collapse-tags>
           <el-option v-for="o in comparisonEventOptions" :key="o.value" :label="o.label" :value="o.value" />
         </el-select>
 
@@ -56,7 +56,7 @@
            ============================================ -->
       <el-tab-pane label="年级对比" name="grade">
         <div class="ctx-note"><span class="ctx-dot"></span> 中考满分（默认口径）· 近一月最好，超期取最近一次 · 中考总分 = 长跑(必考) + 其余最好2项，满分 30</div>
-        <el-select v-model="comparisonEventIds" multiple placeholder="中考满分（默认）· 按单项筛选" @change="loadComparison" style="width:100%;margin-bottom:12px" size="default" collapse-tags>
+        <el-select v-model="comparisonEventIds" multiple placeholder="中考满分 · 按单项筛选" @change="onComparisonChange" style="width:100%;margin-bottom:12px" size="default" collapse-tags>
           <el-option v-for="o in comparisonEventOptions" :key="o.value" :label="o.label" :value="o.value" />
         </el-select>
 
@@ -284,20 +284,30 @@ const gradeStatsList = ref(null)
 const gradeOptions = computed(() => [...new Set(classes.value.map(c => c.grade))].sort())
 
 // Class comparison（各班对比）
-const comparisonEventIds = ref([])
+const comparisonEventIds = ref(['zhongkao'])
 const comparisonGroups = ref(null)
 const gradeSummary = ref(null)
 const comparisonEventOptions = computed(() => {
-  const opts = []
+  // 中考满分是默认口径，也是最前面一个可选项（与 demo 一致）
+  const opts = [{ value: 'zhongkao', label: '中考满分' }]
   const longRunIds = []
   for (const e of events.value) {
     if (e.name.includes('800') || e.name.includes('1000')) { longRunIds.push(e.id); continue }
     opts.push({ value: e.id, label: e.name })
   }
-  // 800/1000 合并为「长跑」放在单项最前，中考满分本身是默认口径不占选项
-  if (longRunIds.length) opts.unshift({ value: 'long-run', label: '长跑', ids: longRunIds })
+  // 800/1000 合并为「长跑」，紧跟在「中考满分」之后
+  if (longRunIds.length) opts.splice(1, 0, { value: 'long-run', label: '长跑', ids: longRunIds })
   return opts
 })
+
+/** 中考满分与其他单项互斥：最后选中的那个生效，避免出现「满分 + 单项」这种矛盾组合 */
+function onComparisonChange(val) {
+  if (val.length > 1) {
+    const last = val[val.length - 1]
+    comparisonEventIds.value = last === 'zhongkao' ? ['zhongkao'] : val.filter(v => v !== 'zhongkao')
+  }
+  loadComparison()
+}
 
 // Class stats
 const statsClassId = ref(null)
@@ -349,6 +359,7 @@ async function loadGradeStats() {
 async function loadComparison() {
   const ids = []
   for (const v of comparisonEventIds.value) {
+    if (v === 'zhongkao') continue  // 中考满分 = 全部项目口径，不传 event_ids
     if (v === 'long-run') {
       const opt = comparisonEventOptions.value.find(o => o.value === 'long-run')
       ids.push(...(opt?.ids || []))
