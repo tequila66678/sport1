@@ -4,63 +4,8 @@
     <button v-if="cameFromEntry" class="return-entry" @click="router.back()">← 返回成绩录入</button>
     <h3 style="margin:8px 0 12px">统计分析</h3>
     <el-tabs v-model="activeTab" @tab-change="onTabChange">
-      <el-tab-pane label="年级对比" name="grade">
-        <div class="ctx-note"><span class="ctx-dot"></span> 近一年各项目最好成绩 · 中考总分 = 长跑(必考) + 其余最好2项</div>
-        <el-select v-model="gradeEventIds" multiple placeholder="选择项目（可选）" @change="loadGradeStats" style="width:100%;margin-bottom:12px" size="default" collapse-tags>
-          <el-option v-for="e in events" :key="e.id" :label="e.name" :value="e.id" />
-        </el-select>
-
-        <div v-if="gradeStatsList && gradeStatsList.length">
-          <div v-for="g in gradeStatsList" :key="g.grade" class="grade-block">
-            <div class="grade-label"><span class="grade-dot"></span>{{ g.grade }}</div>
-
-            <div class="kpi-grid">
-              <div class="kpi-card indigo">
-                <div class="kpi-label">预测中考均分</div>
-                <div class="kpi-value-row"><span class="kpi-value">{{ g.predicted_avg_score ?? '--' }}</span><span class="kpi-unit">/ 30</span></div>
-                <div class="kpi-sub">满分率 {{ g.full_score_rate }}% · {{ g.participants }}人参与</div>
-              </div>
-              <div class="kpi-card gold">
-                <div class="kpi-label">🏆 预计中考满分率</div>
-                <div class="kpi-value-row"><span class="kpi-value">{{ g.full_score_rate }}</span><span class="kpi-unit">%</span></div>
-                <div class="kpi-sub">{{ g.score_distribution?.[0]?.count ?? 0 }}人满分</div>
-              </div>
-              <div class="kpi-card amber">
-                <div class="kpi-label">⚠ 下滑风险学生</div>
-                <div class="kpi-value-row"><span class="kpi-value">{{ g.warning_students?.length ?? 0 }}</span><span class="kpi-unit">人</span></div>
-                <div class="kpi-sub">占比 {{ g.participants ? (g.warning_students?.length / g.participants * 100).toFixed(1) : 0 }}%</div>
-              </div>
-            </div>
-
-            <div class="risk-grid" v-if="g.risk_events?.length || g.risk_classes?.length" style="margin-top:12px">
-              <div class="risk-card" v-if="g.risk_events?.length">
-                <div class="risk-hd">风险项目</div>
-                <div class="risk-list">
-                  <div class="risk-row" v-for="(e, i) in g.risk_events" :key="e.event_id">
-                    <span class="risk-rank">{{ i + 1 }}</span>
-                    <div class="risk-info"><div class="risk-name">{{ e.event_name }}</div></div>
-                    <span :class="['risk-value', e.avg_score < 6 ? 'low' : 'mid']">{{ e.avg_score }}</span>
-                  </div>
-                </div>
-              </div>
-              <div class="risk-card" v-if="g.risk_classes?.length">
-                <div class="risk-hd">风险班级</div>
-                <div class="risk-list">
-                  <div class="risk-row" v-for="(c, i) in g.risk_classes" :key="c.class_id">
-                    <span class="risk-rank">{{ i + 1 }}</span>
-                    <div class="risk-info"><div class="risk-name">{{ c.class_name }}</div></div>
-                    <span class="risk-value" :class="c.predicted_avg_score < 18 ? 'low' : 'mid'">{{ c.predicted_avg_score }}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div v-else class="empty-hint">暂未选择或该年级没有数据</div>
-      </el-tab-pane>
-
       <!-- ============================================
-           TAB: 各班对比
+           TAB: 各班对比（默认主页）
            ============================================ -->
       <el-tab-pane label="各班对比" name="comparison">
         <div class="ctx-note"><span class="ctx-dot"></span> 中考满分（默认口径）· 近一月最好，超期取最近一次 · 中考总分 = 长跑(必考) + 其余最好2项，满分 30</div>
@@ -104,6 +49,74 @@
           </div>
         </div>
         <div v-else class="empty-hint">暂无数据，请先录入成绩</div>
+      </el-tab-pane>
+
+      <!-- ============================================
+           TAB: 年级对比（初一~初三总览）
+           ============================================ -->
+      <el-tab-pane label="年级对比" name="grade">
+        <div class="ctx-note"><span class="ctx-dot"></span> 中考满分（默认口径）· 近一月最好，超期取最近一次 · 中考总分 = 长跑(必考) + 其余最好2项，满分 30</div>
+        <el-select v-model="comparisonEventIds" multiple placeholder="中考满分（默认）· 按单项筛选" @change="loadComparison" style="width:100%;margin-bottom:12px" size="default" collapse-tags>
+          <el-option v-for="o in comparisonEventOptions" :key="o.value" :label="o.label" :value="o.value" />
+        </el-select>
+
+        <div v-if="gradeSummary && gradeSummary.length" class="cmp-table-wrap">
+          <table class="cmp-table grade-table">
+            <thead><tr>
+              <th>年级</th><th>名次</th>
+              <th>班级数</th><th>人数</th><th>男/女</th><th>有成绩</th><th>缺考</th>
+              <th>平均分(/30)</th><th>满分</th><th>29-28分</th><th>27-25分</th>
+              <th>≤25分</th><th>满分率</th>
+            </tr></thead>
+            <tbody>
+              <tr v-for="g in gradeSummary" :key="g.grade">
+                <td class="cmp-code">{{ g.grade }}</td>
+                <td><span class="cmp-rank" :class="'r' + g.rank">{{ g.rank }}</span></td>
+                <td>{{ g.classes_count }}</td>
+                <td>{{ g.n }}</td>
+                <td>{{ g.m }}/{{ g.f }}</td>
+                <td>{{ g.ok }}</td>
+                <td :class="{ 'absent-warn': g.abs }">{{ g.abs }}</td>
+                <td>{{ g.avg }}</td>
+                <td>{{ g.full }}</td><td>{{ g.d29 }}</td><td>{{ g.d27 }}</td><td>{{ g.dle }}</td>
+                <td><div class="cmp-bar-wrap">
+                  <span class="cmp-bar-val">{{ g.rate }}%</span>
+                  <span class="cmp-bar-track"><span class="cmp-bar-fill" :style="{ width: Math.min(100, g.rate) + '%' }"></span></span>
+                </div></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- 原有年级风险分析：按年级分别展示薄弱项与风险班级 -->
+        <div v-if="gradeStatsList && gradeStatsList.length" style="margin-top:20px">
+          <div v-for="g in gradeStatsList" :key="g.grade" class="grade-block">
+            <div class="grade-label"><span class="grade-dot"></span>{{ g.grade }} · 风险分析</div>
+            <div class="risk-grid" v-if="g.risk_events?.length || g.risk_classes?.length">
+              <div class="risk-card" v-if="g.risk_events?.length">
+                <div class="risk-hd">风险项目</div>
+                <div class="risk-list">
+                  <div class="risk-row" v-for="(e, i) in g.risk_events" :key="e.event_id">
+                    <span class="risk-rank">{{ i + 1 }}</span>
+                    <div class="risk-info"><div class="risk-name">{{ e.event_name }}</div></div>
+                    <span :class="['risk-value', e.avg_score < 6 ? 'low' : 'mid']">{{ e.avg_score }}</span>
+                  </div>
+                </div>
+              </div>
+              <div class="risk-card" v-if="g.risk_classes?.length">
+                <div class="risk-hd">风险班级</div>
+                <div class="risk-list">
+                  <div class="risk-row" v-for="(c, i) in g.risk_classes" :key="c.class_id">
+                    <span class="risk-rank">{{ i + 1 }}</span>
+                    <div class="risk-info"><div class="risk-name">{{ c.class_name }}</div></div>
+                    <span class="risk-value" :class="c.predicted_avg_score < 18 ? 'low' : 'mid'">{{ c.predicted_avg_score }}</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div v-if="!gradeSummary || !gradeSummary.length" class="empty-hint">暂无数据，请先录入成绩</div>
       </el-tab-pane>
 
       <!-- ============================================
@@ -254,7 +267,7 @@ import ExportDialog from '../../components/ExportDialog.vue'
 import VChart from 'vue-echarts'
 import 'echarts'
 
-const activeTab = ref('grade')
+const activeTab = ref('comparison')
 const route = useRoute()
 const router = useRouter()
 // 从成绩录入页带 from=entry 跳过来时，显示「返回成绩录入」按钮（URL 参数会被消费，这里先记住）
@@ -273,6 +286,7 @@ const gradeOptions = computed(() => [...new Set(classes.value.map(c => c.grade))
 // Class comparison（各班对比）
 const comparisonEventIds = ref([])
 const comparisonGroups = ref(null)
+const gradeSummary = ref(null)
 const comparisonEventOptions = computed(() => {
   const opts = []
   const longRunIds = []
@@ -313,12 +327,16 @@ onMounted(async () => {
     }
     // 消费掉参数，避免刷新页面时又被拉回个人追踪
     router.replace({ query: {} })
+  } else {
+    // 默认主页是各班对比，进入时主动加载
+    await loadComparison()
   }
 })
 
 function onTabChange(tab) {
+  if (tab === 'comparison' || tab === 'grade') loadComparison()
+  // 年级对比里的风险分析单独加载（近一年口径）
   if (tab === 'grade') loadGradeStats()
-  if (tab === 'comparison') loadComparison()
 }
 
 async function loadGradeStats() {
@@ -342,6 +360,9 @@ async function loadComparison() {
   if (ids.length) params.event_ids = ids.join(',')
   const res = await api.get('/scores/class-comparison', { params })
   comparisonGroups.value = res.data.groups
+  gradeSummary.value = res.data.grade_summary
+  // 年级对比的风险分析依赖 grade-stats，提前备好数据
+  if (gradeStatsList.value === null) loadGradeStats()
 }
 
 async function loadClassStats() {
