@@ -73,10 +73,25 @@ def update_standards(
 @router.get("/classes", response_model=list[dict])
 def list_classes(db: Session = Depends(get_db), current: Admin = Depends(get_current_admin)):
     sid = require_school(current)
-    classes = db.query(Class).filter(Class.school_id == sid).order_by(Class.grade, Class.name).all()
+    q = db.query(Class)
+    if sid is not None:
+        q = q.filter(Class.school_id == sid)
+    classes = q.order_by(Class.school_id, Class.grade, Class.name).all()
     allowed = editable_class_ids(db, current)
-    return [{
-        "id": c.id, "grade": c.grade, "name": c.name, "label": f"{c.grade}{c.name}",
-        # can_edit=False 的班级对老师只读；超管/学校管理员恒为 True
-        "can_edit": allowed is None or c.id in allowed,
-    } for c in classes]
+    # 超管「全部学校」视图：跨校列出全部班级，标签带学校名以免重名混淆
+    multi_school = sid is None and len({c.school_id for c in classes}) > 1
+    out = []
+    for c in classes:
+        base = f"{c.grade or ''}{c.name or ''}".strip() or f"班级#{c.id}"
+        school_name = c.school.name if c.school else ""
+        out.append({
+            "id": c.id,
+            "grade": c.grade,
+            "name": c.name,
+            "label": f"{school_name}·{base}" if multi_school and school_name else base,
+            "school_id": c.school_id,
+            "school_name": school_name,
+            # can_edit=False 的班级对老师只读；超管/学校管理员恒为 True
+            "can_edit": allowed is None or c.id in allowed,
+        })
+    return out

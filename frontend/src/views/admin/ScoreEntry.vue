@@ -46,13 +46,17 @@
           <el-select v-model="selectedClassId" placeholder="请选择班级" size="large" class="se-select-el">
             <el-option v-for="c in classes" :key="c.id" :label="c.label" :value="c.id" />
           </el-select>
-          <div v-if="!classes.length" class="scope-hint">你还没有被分配任教班级，暂不能录入成绩；请联系管理员在「系统设置 → 管理员」中分配</div>
+          <div v-if="!classes.length" class="scope-hint">
+            {{ isSuper
+              ? '当前视图下没有可录入的班级。若选了「全部学校」而本校没有班级，请先在顶部切换学校。'
+              : '你还没有被分配任教班级，暂不能录入成绩；请联系管理员在「系统设置 → 管理员」中分配' }}
+          </div>
         </div>
 
         <div class="form-group">
           <label>🏃 项目</label>
           <el-select v-model="selectedEventId" placeholder="请选择项目" size="large" class="se-select-el">
-            <el-option v-for="e in events" :key="e.id" :label="e.name" :value="e.id" />
+            <el-option v-for="e in availableEvents" :key="e.id" :label="e.name" :value="e.id" />
           </el-select>
         </div>
 
@@ -155,12 +159,16 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import api from '../../api'
 
 const router = useRouter()
+// 超管不受任教班级限制；用于把空班级提示写准确
+const isSuper = (() => {
+  try { return JSON.parse(localStorage.getItem('admin_info') || '{}').role === 'super' } catch { return false }
+})()
 
 // 供 Layout 的 keep-alive 按名缓存，跨页看「个人追踪」回来时可原样续录
 defineOptions({ name: 'ScoreEntry' })
@@ -184,6 +192,14 @@ const saving = ref(false)
 
 const todaySummary = ref(null)
 
+// 超管「全部学校」视图下项目会跨校混在一起，按所选班级的学校收窄，避免录错项目
+const availableEvents = computed(() => {
+  const cls = classes.value.find(c => c.id === selectedClassId.value)
+  const sid = cls && cls.school_id
+  if (!sid) return events.value
+  return events.value.filter(e => !e.school_id || e.school_id === sid)
+})
+
 const selectedClassLabel = computed(() => {
   const c = classes.value.find(c => c.id === selectedClassId.value)
   return c ? c.label : ''
@@ -193,6 +209,13 @@ const selectedEventName = computed(() => {
   return e ? e.name : ''
 })
 const selectedEvent = computed(() => events.value.find(e => e.id === selectedEventId.value))
+
+// 换班级后，若原项目不属于新班级的学校，自动清空选择
+watch(availableEvents, list => {
+  if (selectedEventId.value && !list.some(e => e.id === selectedEventId.value)) {
+    selectedEventId.value = null
+  }
+})
 const currentStudent = computed(() => students.value[currentIndex.value])
 
 const currentStep = computed(() => {

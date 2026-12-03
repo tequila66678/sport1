@@ -92,6 +92,7 @@ class SportEventUpdate(BaseModel):
 class SportEventOut(BaseModel):
     id: int
     name: str
+    school_id: Optional[int] = None
     gender: Gender
     higher_better: bool
     unit: str

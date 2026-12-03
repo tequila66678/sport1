@@ -50,7 +50,11 @@
           <el-select v-model="selectedClassId" placeholder="请选择班级" size="large" class="at-select-el">
             <el-option v-for="c in editableClasses" :key="c.id" :label="c.label || c.grade + ' ' + c.name" :value="c.id" />
           </el-select>
-          <div v-if="!editableClasses.length" class="scope-hint">你还没有被分配任教班级，暂不能签到；请联系管理员在「系统设置 → 管理员」中分配</div>
+          <div v-if="!editableClasses.length" class="scope-hint">
+            {{ isSuper
+              ? '当前视图下没有可签到的班级。若选了「全部学校」而本校没有班级，请先在顶部切换学校。'
+              : '你还没有被分配任教班级，暂不能签到；请联系管理员在「系统设置 → 管理员」中分配' }}
+          </div>
         </div>
 
         <div class="form-group">
@@ -306,6 +310,9 @@ const route = useRoute()
 const activeTab = ref('entry')
 // 签到是写操作：只允许自己任教的班级；统计页仍可查看全部班级
 const editableClasses = computed(() => classes.value.filter(c => c.can_edit !== false))
+const isSuper = (() => {
+  try { return JSON.parse(localStorage.getItem('admin_info') || '{}').role === 'super' } catch { return false }
+})()
 const classes = ref([])
 const selectedClassId = ref(null)
 const sessionDate = ref(new Date().toISOString().split('T')[0])

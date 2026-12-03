@@ -32,6 +32,14 @@ def _maybe_filter(query, model, sid):
         return query.filter(model.school_id == sid)
     return query
 
+
+def _get_class(db, sid, class_id):
+    """按当前学校上下文取班级；超管「全部学校」视图（sid=None）时按 id 直取。"""
+    q = db.query(Class).filter(Class.id == class_id)
+    if sid is not None:
+        q = q.filter(Class.school_id == sid)
+    return q.first()
+
 def _pick_best_in_window(scores, days=365):
     """Keep best earned_score per (student_id, event_id) within the last `days` days.
     Returns dict {(student_id, event_id): Score}"""
@@ -180,7 +188,7 @@ def batch_save_scores(
     current: Admin = Depends(get_current_admin)
 ):
     sid = _get_admin_school(current)
-    if sid is None:
+    if sid is None and current.role != "super":
         raise HTTPException(status_code=400, detail="请先选择学校再进行成绩录入")
     allowed_classes = editable_class_ids(db, current)
     if allowed_classes is not None and not allowed_classes:
@@ -200,19 +208,27 @@ def batch_save_scores(
         warning_threshold = int(warning_cfg.value)
 
     for entry in data.scores:
-        event = _maybe_filter(
-            db.query(SportEvent).filter(SportEvent.id == entry.event_id),
-            SportEvent, sid
-        ).first()
         student = db.query(Student).get(entry.student_id)
         if not student:
             raise HTTPException(status_code=404, detail="学生不存在")
-        # 老师只能录自己任教班级的成绩
+        # 权限先判：越权时直接 403，不要被后面的项目校验掩盖成 400
         if allowed_classes is not None and student.class_id not in allowed_classes:
             raise HTTPException(
                 status_code=403,
                 detail="只能修改自己所任教班级的成绩，其他班级仅可查看",
             )
+        # 超管在「全部学校」视图下没有 sid，就按学生所在学校取项目、落库
+        item_sid = sid
+        if item_sid is None:
+            item_sid = student.class_.school_id if student.class_ else None
+        if item_sid is None:
+            raise HTTPException(status_code=400, detail="该学生未分配班级，无法录入成绩")
+        event = _maybe_filter(
+            db.query(SportEvent).filter(SportEvent.id == entry.event_id),
+            SportEvent, item_sid
+        ).first()
+        if not event:
+            raise HTTPException(status_code=400, detail="测试项目不存在，或不属于该学生所在学校")
         raw_value = entry.raw_value
         if event and event.input_format == InputFormat.time_ms:
             raw_value = normalize_time_ms(raw_value)
@@ -251,7 +267,7 @@ def batch_save_scores(
                 earned_score=earned,
                 test_date=entry.test_date,
                 recorder_id=current.id,
-                school_id=sid
+                school_id=item_sid
             )
             db.add(score_obj)
 
@@ -327,7 +343,7 @@ def batch_import_scores(
     """Import scores from Excel. Col A=student_id, Col B=name, Col C+=event names as headers."""
     sid = _get_admin_school(current)
 
-    cls = db.query(Class).filter(Class.id == class_id, Class.school_id == sid).first()
+    cls = _get_class(db, sid, class_id)
     if not cls:
         raise HTTPException(404, "班级不存在")
     ensure_can_edit_class(db, current, class_id, "成绩")
@@ -408,7 +424,7 @@ def batch_import_scores(
                     earned_score=earned,
                     test_date=test_dt,
                     recorder_id=current.id,
-                    school_id=sid
+                    school_id=cls.school_id
                 ))
             imported += 1
 
@@ -596,9 +612,10 @@ def student_stats(
     current: Admin = Depends(get_current_admin)
 ):
     sid = _get_admin_school(current)
-    s = db.query(Student).join(Class).filter(
-        Student.id == student_id, Class.school_id == sid
-    ).first()
+    sq = db.query(Student).join(Class).filter(Student.id == student_id)
+    if sid is not None:
+        sq = sq.filter(Class.school_id == sid)
+    s = sq.first()
     if not s:
         raise HTTPException(404, "学生不存在")
 
@@ -670,7 +687,7 @@ def export_class_scores(
     current: Admin = Depends(get_current_admin)
 ):
     sid = _get_admin_school(current)
-    cls = db.query(Class).filter(Class.id == class_id, Class.school_id == sid).first()
+    cls = _get_class(db, sid, class_id)
     if not cls:
         raise HTTPException(404, "班级不存在")
     students = db.query(Student).filter(Student.class_id == class_id).order_by(Student.student_id).all()
@@ -1489,7 +1506,7 @@ def get_class_students(
     current: Admin = Depends(get_current_admin)
 ):
     sid = _get_admin_school(current)
-    cls = db.query(Class).filter(Class.id == class_id, Class.school_id == sid).first()
+    cls = _get_class(db, sid, class_id)
     if not cls:
         raise HTTPException(404, "班级不存在")
     q = db.query(Student).filter(Student.class_id == class_id)
