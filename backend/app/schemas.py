@@ -23,6 +23,11 @@ class TokenOut(BaseModel):
     access_token: str
     token_type: str = "bearer"
     admin: AdminOut
+    refresh_token: Optional[str] = None
+
+
+class RefreshIn(BaseModel):
+    refresh_token: str
 
 # Student
 class StudentBase(BaseModel):

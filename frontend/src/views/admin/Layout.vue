@@ -81,7 +81,7 @@ import { useRouter, useRoute } from 'vue-router'
 import {
   Close, DataAnalysis, EditPen, User, TrendCharts, Setting, Calendar, Flag
 } from '@element-plus/icons-vue'
-import api from '../../api'
+import api, { persistLogin, clearLogin } from '../../api'
 
 const router = useRouter()
 const route = useRoute()
@@ -134,8 +134,7 @@ onMounted(async () => {
 async function switchSchool(schoolId) {
   try {
     const res = await api.post('/auth/switch-school', { school_id: schoolId })
-    localStorage.setItem('admin_token', res.data.access_token)
-    localStorage.setItem('admin_info', JSON.stringify(res.data.admin))
+    persistLogin(res.data)
     adminInfo.value = res.data.admin
     currentSchoolId.value = schoolId
     schoolName.value = res.data.admin.school_name || '全部学校'
@@ -146,8 +145,7 @@ async function switchSchool(schoolId) {
 }
 
 function logout() {
-  localStorage.removeItem('admin_token')
-  localStorage.removeItem('admin_info')
+  clearLogin()
   router.push('/admin/login')
 }
 </script>

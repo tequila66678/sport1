@@ -23,9 +23,31 @@ def create_jwt(admin_id: int, username: str, school_id: Optional[int] = None) ->
         "sub": str(admin_id),
         "username": username,
         "school_id": school_id,
+        "typ": "access",
         "exp": datetime.utcnow() + timedelta(minutes=settings.jwt_expire_minutes)
     }
     return jwt.encode(payload, settings.secret_key, algorithm=settings.jwt_algorithm)
+
+
+def create_refresh_jwt(admin_id: int, username: str, school_id: Optional[int] = None) -> str:
+    """长期刷新令牌：只用于换新的 access token，不能直接调业务接口。"""
+    payload = {
+        "sub": str(admin_id),
+        "username": username,
+        "school_id": school_id,
+        "typ": "refresh",
+        "exp": datetime.utcnow() + timedelta(days=settings.refresh_expire_days)
+    }
+    return jwt.encode(payload, settings.secret_key, algorithm=settings.jwt_algorithm)
+
+
+def decode_token(token: str, expect: str) -> dict:
+    """校验签名与类型；过期或类型不符抛 ValueError。"""
+    payload = jwt.decode(token, settings.secret_key, algorithms=[settings.jwt_algorithm])
+    if payload.get("typ", "access") != expect:
+        raise ValueError("token type mismatch")
+    return payload
+
 
 def get_current_admin(
     credentials: HTTPAuthorizationCredentials = Depends(bearer_scheme),
@@ -34,6 +56,9 @@ def get_current_admin(
     token = credentials.credentials
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=[settings.jwt_algorithm])
+        # 刷新令牌不能当业务凭证用
+        if payload.get("typ") == "refresh":
+            raise ValueError("refresh token not allowed")
         admin_id = int(payload.get("sub"))
         school_id = payload.get("school_id")
     except (JWTError, ValueError, TypeError):
@@ -62,6 +87,8 @@ def get_school_id(
     token = credentials.credentials
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=[settings.jwt_algorithm])
+        if payload.get("typ") == "refresh":
+            raise JWTError("refresh token not allowed")
         return payload.get("school_id")
     except JWTError:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="无效的登录凭证")
@@ -84,6 +111,8 @@ def get_current_admin_flexible(
     for t in ([credentials.credentials] if credentials else []) + ([token] if token else []):
         try:
             payload = jwt.decode(t, settings.secret_key, algorithms=[settings.jwt_algorithm])
+            if payload.get("typ") == "refresh":
+                continue
             admin_id = int(payload.get("sub"))
             admin = db.query(Admin).get(admin_id)
             if admin:

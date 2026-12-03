@@ -17,7 +17,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import api from '../../api'
+import api, { persistLogin } from '../../api'
 import { ElMessage } from 'element-plus'
 
 const router = useRouter()
@@ -39,8 +39,7 @@ async function login() {
   loading.value = true
   try {
     const res = await api.post('/auth/login', { username: username.value, password: password.value })
-    localStorage.setItem('admin_token', res.data.access_token)
-    localStorage.setItem('admin_info', JSON.stringify(res.data.admin))
+    persistLogin(res.data)
     if (res.data.admin.role === 'super') {
       router.push('/admin/select-school')
     } else {

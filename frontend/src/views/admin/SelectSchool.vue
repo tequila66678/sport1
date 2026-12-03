@@ -18,7 +18,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import api from '../../api'
+import api, { persistLogin, clearLogin } from '../../api'
 import { ElMessage } from 'element-plus'
 
 const router = useRouter()
@@ -43,15 +43,13 @@ onMounted(async () => {
 async function selectSchool(school) {
   try {
     const res = await api.post('/auth/switch-school', { school_id: school.id })
-    localStorage.setItem('admin_token', res.data.access_token)
-    localStorage.setItem('admin_info', JSON.stringify(res.data.admin))
+    persistLogin(res.data)
     router.push('/admin/dashboard')
   } catch { ElMessage.error('切换失败') }
 }
 
 function logout() {
-  localStorage.removeItem('admin_token')
-  localStorage.removeItem('admin_info')
+  clearLogin()
   router.push('/admin/login')
 }
 </script>
