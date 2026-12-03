@@ -15,6 +15,15 @@ def _school_filter(q, school_id):
         return q.filter(SportEvent.school_id == school_id)
     return q
 
+
+_JUNK = {"none", "null", "undefined", "nan"}
+
+
+def _clean_text(v) -> str:
+    """脏数据兜底：把 None / "None" / "null" 等统一视为空串。"""
+    s = (v or "").strip() if isinstance(v, str) else ""
+    return "" if s.lower() in _JUNK else s
+
 @router.get("", response_model=list[SportEventOut])
 def list_events(db: Session = Depends(get_db), current: Admin = Depends(get_current_admin)):
     sid = require_school(current)
@@ -82,7 +91,8 @@ def list_classes(db: Session = Depends(get_db), current: Admin = Depends(get_cur
     multi_school = sid is None and len({c.school_id for c in classes}) > 1
     out = []
     for c in classes:
-        base = f"{c.grade or ''}{c.name or ''}".strip() or f"班级#{c.id}"
+        # 历史脏数据里存在字符串 "None" 的年级，统一按空处理，避免出现「xx·None」
+        base = f"{_clean_text(c.grade)}{_clean_text(c.name)}".strip() or f"班级#{c.id}"
         school_name = c.school.name if c.school else ""
         out.append({
             "id": c.id,
