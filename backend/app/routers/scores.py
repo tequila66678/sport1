@@ -5,7 +5,9 @@ from sqlalchemy import text
 from ..database import get_db
 from ..models import Score, Student, SportEvent, ScoringStandard, Class, Admin, SystemConfig, InputFormat, Gender
 from ..schemas import ScoreBatchSave, ScoreWithChange, ClearAllRequest
-from ..auth import get_current_admin, get_current_admin_flexible, get_super_admin, get_school_admin, require_school, verify_password
+from ..auth import (get_current_admin, get_current_admin_flexible, get_super_admin,
+                    get_school_admin, require_school, verify_password,
+                    editable_class_ids, ensure_can_edit_class, UNASSIGNED_HINT)
 from ..scoring import calculate_score, normalize_time_ms, parse_value
 from ..config import settings
 import openpyxl
@@ -180,6 +182,9 @@ def batch_save_scores(
     sid = _get_admin_school(current)
     if sid is None:
         raise HTTPException(status_code=400, detail="请先选择学校再进行成绩录入")
+    allowed_classes = editable_class_ids(db, current)
+    if allowed_classes is not None and not allowed_classes:
+        raise HTTPException(status_code=403, detail=UNASSIGNED_HINT)
     results = []
     praise_threshold = 1
     warning_threshold = 2
@@ -200,6 +205,14 @@ def batch_save_scores(
             SportEvent, sid
         ).first()
         student = db.query(Student).get(entry.student_id)
+        if not student:
+            raise HTTPException(status_code=404, detail="学生不存在")
+        # 老师只能录自己任教班级的成绩
+        if allowed_classes is not None and student.class_id not in allowed_classes:
+            raise HTTPException(
+                status_code=403,
+                detail="只能修改自己所任教班级的成绩，其他班级仅可查看",
+            )
         raw_value = entry.raw_value
         if event and event.input_format == InputFormat.time_ms:
             raw_value = normalize_time_ms(raw_value)
@@ -317,6 +330,7 @@ def batch_import_scores(
     cls = db.query(Class).filter(Class.id == class_id, Class.school_id == sid).first()
     if not cls:
         raise HTTPException(404, "班级不存在")
+    ensure_can_edit_class(db, current, class_id, "成绩")
 
     test_dt = date.fromisoformat(test_date)
 
@@ -406,6 +420,8 @@ def delete_score(score_id: int, db: Session = Depends(get_db), current: Admin = 
     sc = db.query(Score).get(score_id)
     if not sc:
         raise HTTPException(404, "成绩记录不存在")
+    student = db.query(Student).get(sc.student_id)
+    ensure_can_edit_class(db, current, student.class_id if student else None, "成绩")
     db.delete(sc)
     db.commit()
     return {"ok": True}

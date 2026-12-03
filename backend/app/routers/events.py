@@ -6,7 +6,7 @@ from ..schemas import (
     SportEventCreate, SportEventUpdate, SportEventOut,
     ScoringStandardUpdate
 )
-from ..auth import get_super_admin, get_current_admin, require_school
+from ..auth import get_super_admin, get_current_admin, require_school, editable_class_ids
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 
@@ -74,4 +74,9 @@ def update_standards(
 def list_classes(db: Session = Depends(get_db), current: Admin = Depends(get_current_admin)):
     sid = require_school(current)
     classes = db.query(Class).filter(Class.school_id == sid).order_by(Class.grade, Class.name).all()
-    return [{"id": c.id, "grade": c.grade, "name": c.name, "label": f"{c.grade}{c.name}"} for c in classes]
+    allowed = editable_class_ids(db, current)
+    return [{
+        "id": c.id, "grade": c.grade, "name": c.name, "label": f"{c.grade}{c.name}",
+        # can_edit=False 的班级对老师只读；超管/学校管理员恒为 True
+        "can_edit": allowed is None or c.id in allowed,
+    } for c in classes]

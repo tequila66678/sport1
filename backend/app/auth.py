@@ -7,7 +7,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from sqlalchemy.orm import Session
 from .config import settings
 from .database import get_db
-from .models import Admin
+from .models import Admin, TeacherClass
 
 bearer_scheme = HTTPBearer()
 optional_bearer = HTTPBearer(auto_error=False)
@@ -95,3 +95,30 @@ def get_current_admin_flexible(
 
 def verify_student_password(plain: str, hashed: str) -> bool:
     return bcrypt.checkpw(plain.encode("utf-8"), hashed.encode("utf-8"))
+
+
+# ===== 班级级权限 =====
+# 只有被分配任教班级的老师才可写该班数据；超管/学校管理员返回 None 表示不受限。
+UNASSIGNED_HINT = "你还未被分配任教班级，请联系管理员在「系统设置 → 管理员」中分配"
+
+
+def editable_class_ids(db: Session, current: Admin) -> Optional[set]:
+    """返回当前管理员可写的班级 id 集合；None 表示全校可写（超管/学校管理员）。"""
+    if current.role in ("super", "school_admin"):
+        return None
+    rows = db.query(TeacherClass.class_id).filter(TeacherClass.admin_id == current.id).all()
+    return {r[0] for r in rows}
+
+
+def ensure_can_edit_class(db: Session, current: Admin, class_id: Optional[int], what: str = "数据"):
+    """写操作前的守卫：老师的写范围限定在自己任教班级内。"""
+    ids = editable_class_ids(db, current)
+    if ids is None:
+        return
+    if not ids:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=UNASSIGNED_HINT)
+    if class_id is None or class_id not in ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"只能修改自己所任教班级的{what}，其他班级仅可查看",
+        )

@@ -48,8 +48,9 @@
         <div class="form-group">
           <label>👥 班级</label>
           <el-select v-model="selectedClassId" placeholder="请选择班级" size="large" class="at-select-el">
-            <el-option v-for="c in classes" :key="c.id" :label="c.label || c.grade + ' ' + c.name" :value="c.id" />
+            <el-option v-for="c in editableClasses" :key="c.id" :label="c.label || c.grade + ' ' + c.name" :value="c.id" />
           </el-select>
+          <div v-if="!editableClasses.length" class="scope-hint">你还没有被分配任教班级，暂不能签到；请联系管理员在「系统设置 → 管理员」中分配</div>
         </div>
 
         <div class="form-group">
@@ -303,6 +304,8 @@ window.addEventListener('resize', () => { isMobile.value = window.innerWidth < 7
 
 const route = useRoute()
 const activeTab = ref('entry')
+// 签到是写操作：只允许自己任教的班级；统计页仍可查看全部班级
+const editableClasses = computed(() => classes.value.filter(c => c.can_edit !== false))
 const classes = ref([])
 const selectedClassId = ref(null)
 const sessionDate = ref(new Date().toISOString().split('T')[0])
@@ -401,6 +404,9 @@ onMounted(async () => {
     activeTab.value = 'stats'
     if (!statsClassId.value && classes.value.length) {
       statsClassId.value = classes.value[0].id
+    }
+    if (!selectedClassId.value && editableClasses.value.length) {
+      selectedClassId.value = editableClasses.value[0].id
     }
     if (statsClassId.value) await loadClassStats()
   }
@@ -807,6 +813,8 @@ async function saveSession() {
 .st-btn-sm { padding: 6px 10px; font-size: 14px; }
 
 /* ===== RESPONSIVE ===== */
+.scope-hint { font-size: 11.5px; color: #f0a35e; line-height: 1.5; margin-top: 6px; }
+
 @media (max-width: 768px) {
   .at-page { max-width: 100%; padding: 12px 12px 24px; }
   .entry-card { padding: 30px 18px; }

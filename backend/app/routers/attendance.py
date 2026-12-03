@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import func
 
 from ..database import get_db
-from ..auth import get_current_admin, require_school
+from ..auth import get_current_admin, require_school, ensure_can_edit_class
 from ..models import (
     Admin, Student, Class, AttendanceSession, AttendanceRecord, AttendanceStatus
 )
@@ -71,6 +71,7 @@ def create_session(
         raise HTTPException(404, "班级不存在")
     if school_id is not None and cls.school_id != school_id:
         raise HTTPException(403, "无权操作其他学校的数据")
+    ensure_can_edit_class(db, current, data.class_id, "考勤")
 
     # Check for existing session on the same class+date
     existing = db.query(AttendanceSession).filter(
@@ -177,6 +178,7 @@ def update_session(
         raise HTTPException(404, "考勤记录不存在")
     if school_id is not None and session.school_id != school_id:
         raise HTTPException(403, "无权修改其他学校的数据")
+    ensure_can_edit_class(db, current, session.class_id, "考勤")
 
     if data.label is not None:
         session.label = data.label
@@ -222,6 +224,7 @@ def delete_session(
         raise HTTPException(404, "考勤记录不存在")
     if school_id is not None and session.school_id != school_id:
         raise HTTPException(403, "无权删除其他学校的数据")
+    ensure_can_edit_class(db, current, session.class_id, "考勤")
     db.delete(session)
     db.commit()
     return {"ok": True}

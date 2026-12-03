@@ -2,18 +2,38 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from typing import Optional
 from sqlalchemy.orm import Session
 from ..database import get_db
-from ..models import Admin, School
+from ..models import Admin, School, Class, TeacherClass
 from ..schemas import AdminCreate, AdminUpdate, AdminOut
 from ..auth import get_super_admin, get_school_admin, require_school, hash_password
 
 router = APIRouter(prefix="/api/admins", tags=["admins"])
 
-def _enrich(out: AdminOut, admin: Admin):
+def _class_ids(db: Session, admin_id: int) -> list[int]:
+    rows = db.query(TeacherClass.class_id).filter(TeacherClass.admin_id == admin_id).all()
+    return [r[0] for r in rows]
+
+
+def _enrich(out: AdminOut, admin: Admin, db: Session = None):
     if admin.school:
         out.school_name = admin.school.name
     elif admin.role == "super":
         out.school_name = "平台管理"
+    if db is not None:
+        out.class_ids = _class_ids(db, admin.id)
     return out
+
+
+def _set_class_ids(db: Session, admin: Admin, class_ids: list[int], school_id: Optional[int]):
+    """全量覆盖某老师的任教班级；只接受本校班级，非法项静默丢弃。"""
+    db.query(TeacherClass).filter(TeacherClass.admin_id == admin.id).delete(synchronize_session=False)
+    if not class_ids:
+        return
+    q = db.query(Class).filter(Class.id.in_(class_ids))
+    if school_id is not None:
+        q = q.filter(Class.school_id == school_id)
+    valid = {c.id for c in q.all()}
+    for cid in valid:
+        db.add(TeacherClass(admin_id=admin.id, class_id=cid))
 
 @router.get("", response_model=list[AdminOut])
 def list_admins(
@@ -30,7 +50,7 @@ def list_admins(
         sid = require_school(current)
         q = db.query(Admin).filter(Admin.school_id == sid, Admin.role != "super")
     admins = q.order_by(Admin.id).all()
-    return [_enrich(AdminOut.model_validate(a), a) for a in admins]
+    return [_enrich(AdminOut.model_validate(a), a, db) for a in admins]
 
 @router.post("", response_model=AdminOut)
 def create_admin(data: AdminCreate, db: Session = Depends(get_db), current: Admin = Depends(get_school_admin)):
@@ -59,9 +79,12 @@ def create_admin(data: AdminCreate, db: Session = Depends(get_db), current: Admi
         school_id=school_id
     )
     db.add(admin)
+    db.flush()
+    if role == "teacher" and data.class_ids is not None:
+        _set_class_ids(db, admin, data.class_ids, school_id)
     db.commit()
     db.refresh(admin)
-    return _enrich(AdminOut.model_validate(admin), admin)
+    return _enrich(AdminOut.model_validate(admin), admin, db)
 
 @router.put("/{admin_id}", response_model=AdminOut)
 def update_admin(admin_id: int, data: AdminUpdate, db: Session = Depends(get_db), current: Admin = Depends(get_school_admin)):
@@ -96,9 +119,16 @@ def update_admin(admin_id: int, data: AdminUpdate, db: Session = Depends(get_db)
         if data.password is not None:
             admin.password_hash = hash_password(data.password)
 
+    if data.class_ids is not None:
+        if admin.role != "teacher":
+            # 超管/学校管理员本来就是全校权限，清空分配避免残留脏数据
+            _set_class_ids(db, admin, [], None)
+        else:
+            _set_class_ids(db, admin, data.class_ids, admin.school_id)
+
     db.commit()
     db.refresh(admin)
-    return _enrich(AdminOut.model_validate(admin), admin)
+    return _enrich(AdminOut.model_validate(admin), admin, db)
 
 @router.delete("/{admin_id}")
 def delete_admin(admin_id: int, db: Session = Depends(get_db), current: Admin = Depends(get_school_admin)):

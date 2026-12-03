@@ -4,12 +4,13 @@ from sqlalchemy.orm import Session
 from ..database import get_db
 from ..models import Student, Class, Admin, Score, FaceEmbedding
 from ..schemas import StudentCreate, StudentOut, StudentBatchUpdate
-from ..auth import get_current_admin, require_school, hash_password
+from ..auth import get_current_admin, require_school, hash_password, editable_class_ids, ensure_can_edit_class, UNASSIGNED_HINT
 import openpyxl
 from io import BytesIO
 from typing import Optional
 
 router = APIRouter(prefix="/api/students", tags=["students"])
+
 
 def _school_students(db: Session, school_id: int):
     return db.query(Student).join(Class).filter(Class.school_id == school_id)
@@ -54,6 +55,7 @@ def create_student(data: StudentCreate, db: Session = Depends(get_db), current: 
     cls = q.first()
     if not cls:
         raise HTTPException(status_code=400, detail="班级不存在或不属于当前学校")
+    ensure_can_edit_class(db, current, data.class_id, "学生信息")
     # 查重按目标班级所在学校：多校可同号，同校不可重复
     existing = db.query(Student).join(Class).filter(
         Class.school_id == cls.school_id, Student.student_id == data.student_id
@@ -103,6 +105,8 @@ def update_student(student_id: int, data: StudentCreate, db: Session = Depends(g
     cls = q.first()
     if not cls:
         raise HTTPException(status_code=400, detail="班级不存在或不属于当前学校")
+    ensure_can_edit_class(db, current, s.class_id, "学生信息")
+    ensure_can_edit_class(db, current, data.class_id, "学生信息")
     # 同校学号查重（排除自身）；跨校可同号
     existing = db.query(Student).join(Class).filter(
         Class.school_id == cls.school_id,
@@ -128,6 +132,7 @@ def delete_student(student_id: int, db: Session = Depends(get_db), current: Admi
         s = db.query(Student).filter(Student.id == student_id).first()
     if not s:
         raise HTTPException(status_code=404, detail="学生不存在")
+    ensure_can_edit_class(db, current, s.class_id, "学生信息")
     db.query(Score).filter(Score.student_id == student_id).delete()
     db.query(FaceEmbedding).filter(FaceEmbedding.student_id == student_id).delete()
     db.delete(s)
@@ -137,6 +142,7 @@ def delete_student(student_id: int, db: Session = Depends(get_db), current: Admi
 @router.post("/batch-import")
 def batch_import(file: UploadFile = File(...), db: Session = Depends(get_db), current: Admin = Depends(get_current_admin)):
     sid = require_school(current)
+    allowed_classes = editable_class_ids(db, current)
     contents = file.file.read()
     wb = openpyxl.load_workbook(BytesIO(contents))
     ws = wb.active
@@ -162,12 +168,19 @@ def batch_import(file: UploadFile = File(...), db: Session = Depends(get_db), cu
             q = q.filter(Class.school_id == sid)
         cls = q.first()
         if not cls:
+            if allowed_classes is not None:
+                # 老师不能顺手建班，只能往已分配班级里导
+                errors.append(f"行{row_idx}: 班级{class_str}不存在，且你无权限新建班级")
+                continue
             if sid is None:
                 errors.append(f"行{row_idx}: 超管导入需指定现有班级（无法自动创建跨学校班级）")
                 continue
             cls = Class(grade=grade, name=class_name, school_id=sid)
             db.add(cls)
             db.flush()
+        elif allowed_classes is not None and cls.id not in allowed_classes:
+            errors.append(f"行{row_idx}: 班级{class_str}不在你的任教范围内，已跳过")
+            continue
         # 查重按目标班级所在学校（多校可同号；cls 已按 sid 或新建为 sid 学校）
         existing = db.query(Student).join(Class).filter(
             Class.school_id == cls.school_id, Student.student_id == student_id
@@ -216,6 +229,11 @@ def batch_delete_students(
     """Batch delete students and their scores."""
     if not ids:
         raise HTTPException(status_code=400, detail="请选择要删除的学生")
+    allowed = editable_class_ids(db, current)
+    if allowed is not None:
+        rows = db.query(Student.class_id).filter(Student.id.in_(ids)).all()
+        if any(r[0] not in allowed for r in rows):
+            raise HTTPException(status_code=403, detail="只能删除自己所任教班级的学生，其他班级仅可查看")
     db.query(Score).filter(Score.student_id.in_(ids)).delete(synchronize_session=False)
     db.query(FaceEmbedding).filter(FaceEmbedding.student_id.in_(ids)).delete(synchronize_session=False)
     db.query(Student).filter(Student.id.in_(ids)).delete(synchronize_session=False)

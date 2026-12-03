@@ -90,6 +90,16 @@ class Admin(Base):
     school_id = Column(Integer, ForeignKey("schools.id"), nullable=True)
     school = relationship("School")
 
+class TeacherClass(Base):
+    """老师与任教班级的分配关系。只有被分配的老师才能修改该班数据；
+    超管/学校管理员不受此表限制。"""
+    __tablename__ = "teacher_classes"
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    admin_id = Column(Integer, ForeignKey("admins.id"), nullable=False, index=True)
+    class_id = Column(Integer, ForeignKey("classes.id"), nullable=False, index=True)
+    __table_args__ = (UniqueConstraint("admin_id", "class_id", name="uq_teacher_class"),)
+
+
 class SystemConfig(Base):
     __tablename__ = "system_config"
     id = Column(Integer, primary_key=True, autoincrement=True)

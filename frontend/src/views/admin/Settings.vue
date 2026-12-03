@@ -57,6 +57,9 @@
             <div class="item-info">
               <div class="item-name">{{ a.display_name }}</div>
               <div class="item-meta">{{ a.username }} | {{ a.role === 'super' ? '超管' : a.role === 'school_admin' ? '学校管理员' : '老师' }}</div>
+              <div v-if="a.role === 'teacher'" class="item-meta class-scope" :class="{ warn: !a.class_ids?.length }">
+                {{ a.class_ids?.length ? '任教：' + classNames(a.class_ids) : '⚠ 未分配任教班级（无法录入成绩）' }}
+              </div>
             </div>
             <div class="item-actions">
               <button v-if="isSuper" class="action-btn small" @click="editAdmin(a)">编辑</button>
@@ -81,6 +84,12 @@
                   <el-option v-for="s in allSchools" :key="s.id" :value="s.id" :label="s.name" />
                 </el-select>
               </el-form-item>
+              <el-form-item v-if="newAdmin.role === 'teacher'" label="任教班级">
+                <el-select v-model="newAdmin.class_ids" multiple collapse-tags collapse-tags-tooltip style="width:100%" placeholder="选择该老师任教的班级（可多选）">
+                  <el-option v-for="c in classes" :key="c.id" :value="c.id" :label="c.label" />
+                </el-select>
+                <div class="form-hint">只能查看和修改所选班级的成绩、学生与考勤，其他班级只读</div>
+              </el-form-item>
               <button class="action-btn primary" @click="addAdmin" style="width:100%">确认新增</button>
             </el-form>
           </el-dialog>
@@ -101,6 +110,12 @@
                 <el-select v-model="editAdminForm.school_id" style="width:100%" placeholder="选择学校">
                   <el-option v-for="s in allSchools" :key="s.id" :value="s.id" :label="s.name" />
                 </el-select>
+              </el-form-item>
+              <el-form-item v-if="editAdminForm.role === 'teacher'" label="任教班级">
+                <el-select v-model="editAdminForm.class_ids" multiple collapse-tags collapse-tags-tooltip style="width:100%" placeholder="选择该老师任教的班级（可多选）">
+                  <el-option v-for="c in classes" :key="c.id" :value="c.id" :label="c.label" />
+                </el-select>
+                <div class="form-hint">只能查看和修改所选班级的成绩、学生与考勤，其他班级只读</div>
               </el-form-item>
               <button class="action-btn primary" @click="saveEditAdmin" style="width:100%">保存修改</button>
             </el-form>
@@ -186,10 +201,11 @@ const editingEventId = ref(null)
 const standardsForm = ref(Array(10).fill(''))
 
 const showAddAdmin = ref(false)
-const newAdmin = ref({ username: '', password: '', display_name: '', role: 'teacher', school_id: null })
+const newAdmin = ref({ username: '', password: '', display_name: '', role: 'teacher', school_id: null, class_ids: [] })
 const showEditAdmin = ref(false)
-const editAdminForm = ref({ id: null, username: '', display_name: '', password: '', role: 'teacher', school_id: null })
+const editAdminForm = ref({ id: null, username: '', display_name: '', password: '', role: 'teacher', school_id: null, class_ids: [] })
 const allSchools = ref([])
+const classes = ref([])
 
 onMounted(async () => {
   try {
@@ -200,7 +216,15 @@ onMounted(async () => {
   if (isSuper) {
     try { const sRes = await api.get('/schools'); allSchools.value = sRes.data } catch {}
   }
+  try {
+    const cRes2 = await api.get('/events/classes')
+    classes.value = cRes2.data.map(c => ({ ...c, label: `${c.grade}${c.name}` }))
+  } catch {}
 })
+
+function classNames(ids) {
+  return (ids || []).map(id => classes.value.find(c => c.id === id)?.label || `#${id}`).join('、')
+}
 
 async function addEvent() {
   await api.post('/events', newEvent.value); ElMessage.success('已新增'); showAddEvent.value = false
@@ -227,7 +251,10 @@ async function saveStandards() {
 }
 
 async function addAdmin() {
-  await api.post('/admins', newAdmin.value); ElMessage.success('已创建'); showAddAdmin.value = false
+  const payload = { ...newAdmin.value }
+  if (payload.role !== 'teacher') delete payload.class_ids
+  await api.post('/admins', payload); ElMessage.success('已创建'); showAddAdmin.value = false
+  newAdmin.value = { username: '', password: '', display_name: '', role: 'teacher', school_id: null, class_ids: [] }
   const res = await api.get('/admins'); admins.value = res.data
 }
 
@@ -237,13 +264,14 @@ async function deleteAdmin(row) {
 }
 
 function editAdmin(a) {
-  editAdminForm.value = { id: a.id, username: a.username, display_name: a.display_name, password: '', role: a.role, school_id: a.school_id }
+  editAdminForm.value = { id: a.id, username: a.username, display_name: a.display_name, password: '', role: a.role, school_id: a.school_id, class_ids: [...(a.class_ids || [])] }
   showEditAdmin.value = true
 }
 
 async function saveEditAdmin() {
   const payload = { display_name: editAdminForm.value.display_name, role: editAdminForm.value.role, school_id: editAdminForm.value.school_id }
   if (editAdminForm.value.password) payload.password = editAdminForm.value.password
+  if (editAdminForm.value.role === 'teacher') payload.class_ids = editAdminForm.value.class_ids
   await api.put(`/admins/${editAdminForm.value.id}`, payload)
   ElMessage.success('已更新'); showEditAdmin.value = false
   const res = await api.get('/admins'); admins.value = res.data
@@ -424,6 +452,10 @@ h4 { color: #e0e8f8; }
 .settings-page :deep(.el-dialog__body) { color: #c0d0f0; }
 .settings-page :deep(.el-form-item__label) { color: #8ea0c8; }
 .settings-page :deep(.el-divider) { border-color: rgba(255,255,255,0.06); }
+
+.class-scope { color: #7fb2ff; }
+.class-scope.warn { color: #f0a35e; }
+.form-hint { font-size: 11px; color: #7d8fb9; line-height: 1.5; margin-top: 4px; }
 
 @media (max-width: 767px) {
   .settings-page { padding: 12px; }

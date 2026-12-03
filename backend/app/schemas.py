@@ -16,6 +16,7 @@ class AdminOut(BaseModel):
     role: str = "teacher"
     school_id: Optional[int] = None
     school_name: Optional[str] = None
+    class_ids: list[int] = []  # 任教的班级；超管/学校管理员不参与分配
     model_config = {"from_attributes": True}
 
 class TokenOut(BaseModel):
@@ -158,12 +159,14 @@ class AdminCreate(BaseModel):
     is_super: bool = False  # deprecated, use role
     role: str = "teacher"
     school_id: Optional[int] = None
+    class_ids: Optional[list[int]] = None
 
 class AdminUpdate(BaseModel):
     display_name: Optional[str] = None
     password: Optional[str] = None
     role: Optional[str] = None
     school_id: Optional[int] = None
+    class_ids: Optional[list[int]] = None
 
 # Config
 class ConfigUpdate(BaseModel):

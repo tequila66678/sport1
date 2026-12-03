@@ -46,6 +46,7 @@
           <el-select v-model="selectedClassId" placeholder="请选择班级" size="large" class="se-select-el">
             <el-option v-for="c in classes" :key="c.id" :label="c.label" :value="c.id" />
           </el-select>
+          <div v-if="!classes.length" class="scope-hint">你还没有被分配任教班级，暂不能录入成绩；请联系管理员在「系统设置 → 管理员」中分配</div>
         </div>
 
         <div class="form-group">
@@ -221,7 +222,9 @@ const formatHint = computed(() => {
 
 onMounted(async () => {
   const [cRes, eRes] = await Promise.all([api.get('/events/classes'), api.get('/events')])
-  classes.value = cRes.data; events.value = eRes.data
+  // 老师只能录自己任教班级的成绩，其他班级不在此处出现
+  classes.value = cRes.data.filter(c => c.can_edit !== false)
+  events.value = eRes.data
   loadTodaySummary()
 })
 
@@ -317,6 +320,7 @@ async function saveAndNext() {
 </script>
 
 <style scoped>
+.scope-hint { font-size: 11.5px; color: #f0a35e; line-height: 1.5; margin-top: 6px; }
 /* ===== PAGE CONTAINER ===== */
 .se-page {
   margin: -12px; padding: 20px 24px 40px;
