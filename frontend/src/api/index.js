@@ -77,7 +77,7 @@ api.interceptors.response.use(
         cfg.headers.Authorization = `Bearer ${token}`
         return api(cfg)
       } catch (e) {
-        // 刷新也失败（超过 90 天没用过 / 账号被删），走下面清登录态
+        // 刷新也失败（超过 30 天没用过 / 账号被删），走下面清登录态
       }
     }
 
