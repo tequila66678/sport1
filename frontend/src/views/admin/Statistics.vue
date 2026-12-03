@@ -378,6 +378,12 @@ onMounted(async () => {
     }
     // 消费掉参数，避免刷新页面时又被拉回个人追踪
     router.replace({ query: {} })
+  } else if (['comparison', 'grade', 'class'].includes(String(route.query.tab || ''))) {
+    // 驾驶舱快捷入口直达：/admin/statistics?tab=comparison|grade|class
+    activeTab.value = String(route.query.tab)
+    if (activeTab.value === 'comparison' || activeTab.value === 'grade') await loadComparison()
+    if (activeTab.value === 'grade') await loadGradeStats()
+    if (activeTab.value === 'class') await loadClassStats()
   } else {
     // 默认主页是各班对比，进入时主动加载
     await loadComparison()

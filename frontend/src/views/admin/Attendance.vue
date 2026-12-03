@@ -294,12 +294,14 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '../../api'
 
 const isMobile = ref(window.innerWidth < 768)
 window.addEventListener('resize', () => { isMobile.value = window.innerWidth < 768 })
 
+const route = useRoute()
 const activeTab = ref('entry')
 const classes = ref([])
 const selectedClassId = ref(null)
@@ -392,6 +394,16 @@ onMounted(async () => {
     classes.value = res.data
   } catch {}
   loadRecentSessions()
+
+  // 驾驶舱快捷入口直达：/admin/attendance?tab=stats
+  // 未指定班级时自动选中第一个班，避免进来是一片空白
+  if (String(route.query.tab || '') === 'stats') {
+    activeTab.value = 'stats'
+    if (!statsClassId.value && classes.value.length) {
+      statsClassId.value = classes.value[0].id
+    }
+    if (statsClassId.value) await loadClassStats()
+  }
 })
 
 async function loadRecentSessions() {

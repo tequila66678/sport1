@@ -16,7 +16,15 @@
       </div>
     </header>
 
-    <!-- ===== ② FUNCTION NAV ===== -->
+    <!-- ===== ② QUICK NAV（快捷入口） ===== -->
+    <nav class="quick-nav">
+      <span class="quick-label">快捷入口</span>
+      <router-link to="/admin/statistics?tab=comparison" class="quick-item">各班对比</router-link>
+      <router-link to="/admin/attendance?tab=stats" class="quick-item">各班签到统计</router-link>
+      <router-link v-if="adminInfo?.role !== 'teacher'" to="/admin/settings" class="quick-item">系统设置</router-link>
+    </nav>
+
+    <!-- ===== ③ FUNCTION NAV ===== -->
     <nav class="func-nav">
       <router-link to="/admin/attendance" class="func-card">
         <span class="func-icon">📋</span>
@@ -50,7 +58,7 @@
       </router-link>
     </nav>
 
-    <!-- ===== ③ KPI CARDS ===== -->
+    <!-- ===== ④ KPI CARDS ===== -->
     <div class="section-label">核心决策指标</div>
     <section class="kpi-grid" v-if="stats">
       <div class="kpi-card cyan">
@@ -97,7 +105,7 @@
       <div v-for="i in 4" :key="i" style="flex:1;height:120px;background:#132238;border-radius:14px;border:1px solid #1e3a5f;animation:pulse 1.5s infinite" />
     </div>
 
-    <!-- ===== ④ CHARTS ===== -->
+    <!-- ===== ⑤ CHARTS ===== -->
     <div class="section-label">多维数据分析</div>
     <section class="charts-grid" v-if="stats">
       <div class="chart-card">
@@ -117,7 +125,7 @@
       </div>
     </section>
 
-    <!-- ===== ⑤ BOTTOM ===== -->
+    <!-- ===== ⑥ BOTTOM ===== -->
     <section class="bottom-grid" v-if="stats">
       <div class="risk-card">
         <div class="risk-hd">
@@ -372,6 +380,29 @@ async function loadData() {
 .header-greet { font-size:14px; font-weight:600; color:var(--text-a); }
 .header-sub  { font-size:11.5px; color:var(--text-b); margin-top:2px; }
 .header-right { display:flex; align-items:center; gap:14px; }
+
+/* ===== QUICK NAV ===== */
+.quick-nav {
+  display:flex; align-items:center; flex-wrap:wrap; gap:10px;
+  margin-bottom:14px;
+}
+.quick-label {
+  font-size:10.5px; font-weight:700; letter-spacing:1.5px; text-transform:uppercase;
+  color:var(--text-c); margin-right:2px;
+}
+.quick-item {
+  background:var(--bg-card); border:1px solid var(--border-sub); border-radius:8px;
+  padding:8px 18px; font-size:12.5px; font-weight:600; color:var(--text-b);
+  text-decoration:none; white-space:nowrap; transition:all 0.2s ease;
+}
+.quick-item:hover {
+  border-color:rgba(6,182,212,0.45); color:var(--text-a);
+  background:var(--bg-hover); transform:translateY(-1px);
+}
+@media (max-width: 500px) {
+  .quick-item { flex:1 1 0; text-align:center; padding:8px 10px; font-size:12px; }
+  .quick-label { width:100%; margin-bottom:2px; }
+}
 
 /* ===== FUNCTION NAV ===== */
 .func-nav {
