@@ -256,12 +256,15 @@
           <v-chart v-if="chartOption" :option="chartOption" style="height:320px;margin-top:12px" autoresize />
 
           <el-card v-if="studentStats.scores_by_event" style="margin-top:12px">
-            <template #header>成绩记录</template>
+            <template #header>
+              <span>成绩记录</span>
+              <span v-if="studentStats.student && studentStats.student.can_edit === false" class="ro-badge">只读 · 非任教班级</span>
+            </template>
             <div v-for="(scoreList, eventName) in studentStats.scores_by_event" :key="eventName" style="margin:6px 0">
               <strong>{{ eventName }}</strong>:
               <span v-for="sc in scoreList" :key="sc.id" style="margin-left:6px;font-size:13px">
                 {{ sc.raw_value }}（{{ sc.earned_score }}分）{{ sc.test_date }}
-                <el-button text type="danger" size="small" @click="deleteScore(sc.id)" style="padding:0;margin:0;font-size:11px">×</el-button>
+                <el-button v-if="studentStats.student && studentStats.student.can_edit !== false" text type="danger" size="small" @click="deleteScore(sc.id)" style="padding:0;margin:0;font-size:11px">×</el-button>
               </span>
             </div>
           </el-card>
@@ -793,5 +796,6 @@ h3 { color: var(--text-a); }
 /* Clickable student rows -> personal track */
 .matrix-table :deep(.el-table__body tr) { cursor: pointer; }
 .stu-link { color: var(--cyan); font-weight: 600; }
+.ro-badge { margin-left: 8px; font-size: 11px; font-weight: 400; color: #7d8fb9; border: 1px solid #2c3a55; border-radius: 4px; padding: 1px 6px; }
 .matrix-table :deep(.el-table__body tr:hover .stu-link) { text-decoration: underline; }
 </style>

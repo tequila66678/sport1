@@ -643,6 +643,10 @@ def student_stats(
             "score": sc.earned_score
         })
 
+    # 该生是否在当前管理员的可写范围内：前端据此决定是否显示「删除成绩」
+    allowed = editable_class_ids(db, current)
+    can_edit = allowed is None or (s.class_id is not None and s.class_id in allowed)
+
     return {
         "student": {
             "id": s.id,
@@ -651,6 +655,8 @@ def student_stats(
             "gender": s.gender.value,
             "class_name": s.class_.name if s.class_ else "",
             "class_grade": s.class_.grade if s.class_ else "",
+            "class_id": s.class_id,
+            "can_edit": can_edit,
         },
         "scores_by_event": dict(scores_by_event),
         "recommended_events": recommended
