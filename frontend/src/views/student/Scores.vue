@@ -57,7 +57,7 @@ import { useRouter } from 'vue-router'
 import api from '../../api'
 import { ElMessage } from 'element-plus'
 import VChart from 'vue-echarts'
-import 'echarts'
+import '../../echartsSetup'
 
 const router = useRouter()
 const schoolName = ref('体育成绩管理系统')

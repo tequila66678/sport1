@@ -162,14 +162,9 @@
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
-import { use } from 'echarts/core'
-import { LineChart, PieChart, RadarChart } from 'echarts/charts'
-import { TitleComponent, TooltipComponent, GridComponent, LegendComponent, PolarComponent } from 'echarts/components'
-import { CanvasRenderer } from 'echarts/renderers'
+import '../../echartsSetup'
 import VChart from 'vue-echarts'
 import api from '../../api'
-
-use([LineChart, PieChart, RadarChart, CanvasRenderer, TitleComponent, TooltipComponent, GridComponent, LegendComponent, PolarComponent])
 
 // ===== Dynamic Cohort =====
 // 体育中考每年4月中旬考完，5月起自动切换到下一届

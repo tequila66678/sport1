@@ -1,0 +1,39 @@
+# 定时敲一下 Render 服务，避免免费实例空闲休眠导致「第一次打开要等半分钟」。
+#
+# 背景：Render 免费档 Web Service 在约 15 分钟无请求后会被挂起，
+# 下一次访问要重新冷启动容器（装依赖 + 建表检查 + 唤醒），通常 30-60 秒。
+# 这不是代码问题，只能用持续有请求的方式绕过。
+#
+# 成本：每 10 分钟一次，每次约 10-20 秒，一天约 40 分钟以内；
+# 私有仓库每月 2000 分钟免费额度够用。公开仓库不计量。
+#
+# 注意：GitHub 会在仓库连续 60 天没有任何提交后自动停用 schedule 任务，
+# 到时候在 Actions 页面点一下 "Enable workflow" 即可恢复。
+name: keep-alive
+
+on:
+  schedule:
+    # 每 10 分钟（GitHub 的 cron 不保证准时，高峰期可能推迟几分钟，
+    # 所以间隔要明显小于 Render 的 15 分钟休眠阈值）
+    - cron: '*/10 * * * *'
+  # 支持手动触发，方便验证配置是否生效
+  workflow_dispatch:
+
+# 同一时间只跑一个，避免排队堆积
+concurrency:
+  group: keep-alive
+  cancel-in-progress: false
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Ping health endpoint
+        run: |
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            --max-time 90 --retry 2 --retry-delay 5 \
+            https://sport1-6vam.onrender.com/api/health)
+          echo "HTTP $code"
+          # 冷启动时首包可能较慢，只要最终返回 200 就算唤醒成功
+          [ "$code" = "200" ] || { echo "唤醒失败：$code"; exit 1; }

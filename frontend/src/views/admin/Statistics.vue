@@ -284,7 +284,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import api from '../../api'
 import ExportDialog from '../../components/ExportDialog.vue'
 import VChart from 'vue-echarts'
-import 'echarts'
+import '../../echartsSetup'
 
 const activeTab = ref('comparison')
 const route = useRoute()
