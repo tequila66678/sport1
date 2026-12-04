@@ -5,7 +5,7 @@
     <!-- ===== TAB BAR ===== -->
     <div class="tab-bar">
       <button :class="['tab-btn', { active: activeTab === 'entry' }]" @click="activeTab = 'entry'">📝 签到操作</button>
-      <button :class="['tab-btn', { active: activeTab === 'stats' }]" @click="activeTab = 'stats'">📊 签到统计</button>
+      <button :class="['tab-btn', { active: activeTab === 'stats' }]" @click="switchToStats">📊 签到统计</button>
     </div>
 
     <!-- ==================== TAB: 签到操作 ==================== -->
@@ -180,94 +180,236 @@
 
     <!-- ==================== TAB: 签到统计 ==================== -->
     <template v-if="activeTab === 'stats'">
-      <div class="toolbar-glass">
-        <el-select v-model="statsClassId" placeholder="选择班级" @change="loadClassStats" clearable class="tb-select" size="large">
-          <el-option v-for="c in classes" :key="c.id" :value="c.id" :label="c.label || c.grade + ' ' + c.name" />
-        </el-select>
-        <el-date-picker v-model="statsDateRange" type="daterange" range-separator="至"
-          start-placeholder="开始日期" end-placeholder="结束日期" value-format="YYYY-MM-DD"
-          @change="loadClassStats" class="tb-date-range" size="large" />
-        <span style="color:#8ea0c8;font-size:13px">预警阈值:</span>
-        <el-input-number v-model="warningThreshold" :min="0" :max="100" :step="5" size="small" style="width:90px" @change="loadClassStats" />
-        <span style="color:#8ea0c8;font-size:13px">%</span>
-      </div>
+      <!-- ========== 视图一：全校各班出勤总览 ========== -->
+      <template v-if="!detailClassId">
+        <div class="toolbar-glass">
+          <el-date-picker v-model="statsDateRange" type="daterange" range-separator="至"
+            start-placeholder="开始日期" end-placeholder="结束日期" value-format="YYYY-MM-DD"
+            @change="loadOverview" class="tb-date-range" size="large" />
+          <el-select v-model="overviewGrade" placeholder="全部年级" clearable
+            @change="loadOverview" class="tb-select" size="large">
+            <el-option v-for="g in gradeOptions" :key="g" :value="g" :label="g" />
+          </el-select>
+          <el-button size="large" :loading="overviewLoading" @click="loadOverview">刷新</el-button>
+        </div>
 
-      <!-- Stats cards -->
-      <div v-if="classStats" class="stats-mini">
-        <div class="stat-item">
-          <span class="stat-num">{{ classStats.total_sessions }}</span>
-          <span class="stat-label">考勤次数</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-num" style="color:#10b981">{{ classStats.avg_attendance_rate }}%</span>
-          <span class="stat-label">平均出勤率</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-num" style="color:#fca5a5">{{ classStats.warning_students?.length || 0 }}</span>
-          <span class="stat-label">预警人数</span>
-        </div>
-        <div class="stat-item">
-          <span class="stat-num">{{ classStats.student_stats?.length || 0 }}</span>
-          <span class="stat-label">班级人数</span>
-        </div>
-      </div>
-
-      <!-- Desktop student table -->
-      <div v-if="classStats && !isMobile" class="glass-card">
-        <el-table :data="classStats.student_stats" stripe max-height="calc(100vh - 380px)">
-          <el-table-column label="姓名" width="90">
-            <template #default="{ row }">
-              <span class="student-link" @click="openStudentDetail(row)">{{ row.student_name }}</span>
-            </template>
-          </el-table-column>
-          <el-table-column label="出勤率" min-width="200">
-            <template #default="{ row }">
-              <div class="rate-cell">
-                <el-progress :percentage="row.attendance_rate" :color="rateColor(row.attendance_rate)" :stroke-width="16" style="flex:1" />
-                <span :style="{color:rateColor(row.attendance_rate),fontWeight:'bold',fontSize:'13px',marginLeft:'10px'}">{{ row.attendance_rate }}%</span>
-              </div>
-            </template>
-          </el-table-column>
-          <el-table-column prop="present_count" label="出勤" width="65" />
-          <el-table-column prop="late_count" label="迟到" width="65" />
-          <el-table-column prop="excused_count" label="请假" width="65" />
-          <el-table-column prop="absent_count" label="缺勤" width="65" />
-          <el-table-column prop="total_sessions" label="总计" width="65" />
-        </el-table>
-      </div>
-
-      <!-- Mobile stats -->
-      <div v-if="classStats && isMobile" class="mobile-list">
-        <div v-for="s in classStats.student_stats" :key="s.student_id" class="student-card" @click="openStudentDetail(s)">
-          <div class="sc-top">
-            <span class="sc-name">{{ s.student_name }}</span>
-            <span :style="{color:rateColor(s.attendance_rate),fontWeight:'bold'}">{{ s.attendance_rate }}%</span>
+        <!-- 顶部汇总 -->
+        <div v-if="overview" class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">全校出勤率</div>
+            <div class="kpi-value" :style="{ color: rateColor(overview.summary.attendance_rate) }">
+              {{ overview.summary.attendance_rate }}<span class="kpi-unit">%</span>
+            </div>
+            <div class="kpi-sub">出勤 {{ overview.summary.present }} · 迟到 {{ overview.summary.late }}</div>
           </div>
-          <el-progress :percentage="s.attendance_rate" :color="rateColor(s.attendance_rate)" :stroke-width="8" style="margin:8px 0" />
-          <div style="display:flex;gap:12px;font-size:12px;color:#8ea0c8">
-            <span>出勤{{ s.present_count }}</span><span>迟到{{ s.late_count }}</span><span>请假{{ s.excused_count }}</span><span>缺勤{{ s.absent_count }}</span>
+          <div class="kpi-card">
+            <div class="kpi-label">请假人次</div>
+            <div class="kpi-value" style="color:#fbbf24">
+              {{ overview.summary.excused }}<span class="kpi-unit">人次</span>
+            </div>
+            <div class="kpi-sub">
+              <span class="g-male">男 {{ overview.summary.excused_male }}</span>
+              <span class="g-female">女 {{ overview.summary.excused_female }}</span>
+              <span class="g-sub">· 涉及 {{ overview.summary.excused_students }} 人</span>
+            </div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">整体请假率</div>
+            <div class="kpi-value" style="color:#fbbf24">
+              {{ overview.summary.excused_rate }}<span class="kpi-unit">%</span>
+            </div>
+            <div class="kpi-sub">请假人次 / 应到人次</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">缺勤人次</div>
+            <div class="kpi-value" style="color:#f87171">{{ overview.summary.absent }}</div>
+            <div class="kpi-sub">
+              <span class="g-male">男 {{ overview.summary.absent_male }}</span>
+              <span class="g-female">女 {{ overview.summary.absent_female }}</span>
+            </div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">覆盖范围</div>
+            <div class="kpi-value" style="color:#60a5fa">
+              {{ overview.summary.class_count }}<span class="kpi-unit">班</span>
+            </div>
+            <div class="kpi-sub">{{ overview.summary.session_count }} 场 · {{ overview.summary.student_count }} 人</div>
           </div>
         </div>
-      </div>
 
-      <!-- Warnings -->
-      <div v-if="classStats && classStats.warning_students?.length" style="margin-top:20px">
-        <div style="color:#fca5a5;font-weight:bold;font-size:14px;margin-bottom:10px">
-          ⚠ 缺勤预警 — 出勤率低于 {{ warningThreshold }}%（{{ classStats.warning_students.length }}人）
+        <!-- 各班请假人次（男女拆分） -->
+        <div v-if="!isMobile && excusedChartOption" class="glass-card chart-card">
+          <div class="chart-head">
+            <span class="chart-title">各班请假人次</span>
+            <span class="chart-hint">按性别拆分 · 单位：人次</span>
+          </div>
+          <VChart :option="excusedChartOption" autoresize :style="{ height: chartHeight }" />
         </div>
-        <div class="glass-card">
-          <el-table :data="classStats.warning_students" stripe size="small" max-height="260">
-            <el-table-column prop="student_name" label="姓名" width="100" />
-            <el-table-column label="出勤率" width="110">
+
+        <!-- 各班明细表 -->
+        <div v-if="overview && !isMobile" class="glass-card">
+          <el-table :data="overview.classes" stripe class="overview-table"
+            max-height="calc(100vh - 300px)" @row-click="openClassDetail">
+            <el-table-column label="班级" min-width="110">
               <template #default="{ row }">
-                <span style="color:#fca5a5;font-weight:bold">{{ row.attendance_rate }}%</span>
+                <span class="class-link">{{ row.class_name }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="absent_count" label="缺勤次数" width="100" />
-            <el-table-column prop="total_sessions" label="总次数" width="80" />
+            <el-table-column label="人数" width="112">
+              <template #default="{ row }">
+                {{ row.student_count }}
+                <span class="g-sub">（<span class="g-male">{{ row.male }}</span>/<span class="g-female">{{ row.female }}</span>）</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="session_count" label="场次" width="70" align="center" />
+            <el-table-column prop="expected" label="应到" width="70" align="center" />
+            <el-table-column label="请假（男/女）" width="122" align="center">
+              <template #default="{ row }">
+                <span class="g-male">{{ row.excused_male }}</span>
+                <span class="g-sub"> / </span>
+                <span class="g-female">{{ row.excused_female }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="请假率" width="88" align="center">
+              <template #default="{ row }">
+                <span :style="{ color: row.excused_rate >= 10 ? '#fbbf24' : '#94a3b8', fontWeight: 600 }">
+                  {{ row.excused_rate }}%
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="缺勤" width="76" align="center">
+              <template #default="{ row }">
+                <span :style="{ color: row.absent > 0 ? '#f87171' : '#64748b', fontWeight: row.absent > 0 ? 600 : 400 }">
+                  {{ row.absent }}
+                </span>
+              </template>
+            </el-table-column>
+            <el-table-column label="出勤率" min-width="168">
+              <template #default="{ row }">
+                <div class="rate-cell">
+                  <el-progress :percentage="row.attendance_rate" :color="rateColor(row.attendance_rate)"
+                    :stroke-width="14" :show-text="false" style="flex:1" />
+                  <span :style="{ color: rateColor(row.attendance_rate), fontWeight: 'bold', fontSize: '13px', marginLeft: '10px', minWidth: '46px', textAlign: 'right' }">
+                    {{ row.attendance_rate }}%
+                  </span>
+                </div>
+              </template>
+            </el-table-column>
           </el-table>
         </div>
-      </div>
+
+        <!-- 移动端：各班卡片 -->
+        <div v-if="overview && isMobile" class="mobile-list">
+          <div v-for="c in overview.classes" :key="c.class_id" class="student-card" @click="openClassDetail(c)">
+            <div class="sc-top">
+              <span class="sc-name">{{ c.class_name }}</span>
+              <span :style="{ color: rateColor(c.attendance_rate), fontWeight: 'bold' }">{{ c.attendance_rate }}%</span>
+            </div>
+            <el-progress :percentage="c.attendance_rate" :color="rateColor(c.attendance_rate)" :stroke-width="8" style="margin:8px 0" />
+            <div class="mobile-row">
+              <span>{{ c.student_count }}人</span>
+              <span>请假 <b class="g-male">{{ c.excused_male }}</b>/<b class="g-female">{{ c.excused_female }}</b></span>
+              <span v-if="c.absent">缺勤 {{ c.absent }}</span>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="overview && !overview.classes.length" class="empty-tip">当前范围内还没有签到记录</div>
+        <div v-if="!overview" class="empty-tip">加载中…</div>
+      </template>
+
+      <!-- ========== 视图二：单班出勤明细 ========== -->
+      <template v-else>
+        <div class="toolbar-glass">
+          <el-button size="large" @click="backToOverview">← 全校总览</el-button>
+          <span class="detail-title">{{ detailClassName }}</span>
+          <el-date-picker v-model="statsDateRange" type="daterange" range-separator="至"
+            start-placeholder="开始日期" end-placeholder="结束日期" value-format="YYYY-MM-DD"
+            @change="loadClassStats" class="tb-date-range" size="large" />
+          <span style="color:#8ea0c8;font-size:13px">预警阈值:</span>
+          <el-input-number v-model="warningThreshold" :min="0" :max="100" :step="5" size="small" style="width:90px" @change="loadClassStats" />
+          <span style="color:#8ea0c8;font-size:13px">%</span>
+        </div>
+
+        <!-- Stats cards -->
+        <div v-if="classStats" class="stats-mini">
+          <div class="stat-item">
+            <span class="stat-num">{{ classStats.total_sessions }}</span>
+            <span class="stat-label">考勤次数</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-num" style="color:#10b981">{{ classStats.avg_attendance_rate }}%</span>
+            <span class="stat-label">平均出勤率</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-num" style="color:#fca5a5">{{ classStats.warning_students?.length || 0 }}</span>
+            <span class="stat-label">预警人数</span>
+          </div>
+          <div class="stat-item">
+            <span class="stat-num">{{ classStats.student_stats?.length || 0 }}</span>
+            <span class="stat-label">班级人数</span>
+          </div>
+        </div>
+
+        <!-- Desktop student table -->
+        <div v-if="classStats && !isMobile" class="glass-card">
+          <el-table :data="classStats.student_stats" stripe max-height="calc(100vh - 380px)">
+            <el-table-column label="姓名" width="90">
+              <template #default="{ row }">
+                <span class="student-link" @click="openStudentDetail(row)">{{ row.student_name }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="出勤率" min-width="200">
+              <template #default="{ row }">
+                <div class="rate-cell">
+                  <el-progress :percentage="row.attendance_rate" :color="rateColor(row.attendance_rate)" :stroke-width="16" style="flex:1" />
+                  <span :style="{color:rateColor(row.attendance_rate),fontWeight:'bold',fontSize:'13px',marginLeft:'10px'}">{{ row.attendance_rate }}%</span>
+                </div>
+              </template>
+            </el-table-column>
+            <el-table-column prop="present_count" label="出勤" width="65" />
+            <el-table-column prop="late_count" label="迟到" width="65" />
+            <el-table-column prop="excused_count" label="请假" width="65" />
+            <el-table-column prop="absent_count" label="缺勤" width="65" />
+            <el-table-column prop="total_sessions" label="总计" width="65" />
+          </el-table>
+        </div>
+
+        <!-- Mobile stats -->
+        <div v-if="classStats && isMobile" class="mobile-list">
+          <div v-for="s in classStats.student_stats" :key="s.student_id" class="student-card" @click="openStudentDetail(s)">
+            <div class="sc-top">
+              <span class="sc-name">{{ s.student_name }}</span>
+              <span :style="{color:rateColor(s.attendance_rate),fontWeight:'bold'}">{{ s.attendance_rate }}%</span>
+            </div>
+            <el-progress :percentage="s.attendance_rate" :color="rateColor(s.attendance_rate)" :stroke-width="8" style="margin:8px 0" />
+            <div style="display:flex;gap:12px;font-size:12px;color:#8ea0c8">
+              <span>出勤{{ s.present_count }}</span><span>迟到{{ s.late_count }}</span><span>请假{{ s.excused_count }}</span><span>缺勤{{ s.absent_count }}</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Warnings -->
+        <div v-if="classStats && classStats.warning_students?.length" style="margin-top:20px">
+          <div style="color:#fca5a5;font-weight:bold;font-size:14px;margin-bottom:10px">
+            ⚠ 缺勤预警 — 出勤率低于 {{ warningThreshold }}%（{{ classStats.warning_students.length }}人）
+          </div>
+          <div class="glass-card">
+            <el-table :data="classStats.warning_students" stripe size="small" max-height="260">
+              <el-table-column prop="student_name" label="姓名" width="100" />
+              <el-table-column label="出勤率" width="110">
+                <template #default="{ row }">
+                  <span style="color:#fca5a5;font-weight:bold">{{ row.attendance_rate }}%</span>
+                </template>
+              </el-table-column>
+              <el-table-column prop="absent_count" label="缺勤次数" width="100" />
+              <el-table-column prop="total_sessions" label="总次数" width="80" />
+            </el-table>
+          </div>
+        </div>
+
+        <div v-if="!classStats" class="empty-tip">加载中…</div>
+      </template>
 
       <!-- ===== Student detail dialog ===== -->
       <el-dialog v-model="studentDialogVisible" :title="dialogStudentName + ' - 异常签到明细'" width="600px" destroy-on-close>
@@ -289,10 +431,6 @@
         </div>
         <div v-else style="text-align:center;padding:40px;color:#7d8fb9">该生暂无异常签到记录</div>
       </el-dialog>
-
-      <div v-if="!classStats" style="text-align:center;padding:60px 0;color:#7d8fb9">
-        请选择班级查看出勤统计
-      </div>
     </template>
   </div>
 </template>
@@ -301,6 +439,8 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import '../../echartsSetup'
+import VChart from 'vue-echarts'
 import api from '../../api'
 
 const isMobile = ref(window.innerWidth < 768)
@@ -329,6 +469,115 @@ const statsClassId = ref(null)
 const statsDateRange = ref(null)
 const warningThreshold = ref(80)
 const classStats = ref(null)
+
+// ── 全校出勤总览（默认视图）；detailClassId 非空时切到单班明细 ──
+const detailClassId = ref(null)
+const overview = ref(null)
+const overviewLoading = ref(false)
+const overviewGrade = ref('')
+
+const gradeOptions = computed(() => {
+  const set = new Set()
+  for (const c of classes.value) {
+    const g = String(c.grade ?? '').trim()
+    if (g && g !== 'None' && g !== 'null') set.add(g)
+  }
+  return [...set].sort()
+})
+
+const detailClassName = computed(() => {
+  const c = classes.value.find(x => x.id === detailClassId.value)
+  if (!c) return ''
+  return c.label || `${c.grade ?? ''} ${c.name ?? ''}`.trim()
+})
+
+const chartHeight = computed(() => {
+  const n = overview.value?.classes?.filter(c => c.session_count > 0).length || 0
+  return `${Math.max(200, n * 30 + 70)}px`
+})
+
+/** 各班请假人次（男女堆叠）。只用有签到记录的班级，避免空行撑高图表。 */
+const excusedChartOption = computed(() => {
+  const rows = (overview.value?.classes || []).filter(c => c.session_count > 0)
+  if (!rows.length) return null
+  return {
+    tooltip: {
+      trigger: 'axis',
+      axisPointer: { type: 'shadow' },
+      formatter: (ps) => {
+        const c = rows[ps[0].dataIndex]
+        return `${c.class_name}<br/>请假 ${c.excused} 人次（男 ${c.excused_male} / 女 ${c.excused_female}）<br/>请假率 ${c.excused_rate}%`
+      }
+    },
+    legend: { data: ['男生', '女生'], bottom: 0, textStyle: { color: '#b9c7e4', fontSize: 12 } },
+    grid: { left: 10, right: 44, top: 12, bottom: 36, containLabel: true },
+    xAxis: {
+      type: 'value',
+      minInterval: 1,
+      axisLabel: { color: '#8ea0c8', fontSize: 11 },
+      splitLine: { lineStyle: { color: 'rgba(255,255,255,0.07)' } }
+    },
+    yAxis: {
+      type: 'category',
+      inverse: true,
+      data: rows.map(c => c.class_name),
+      axisLabel: { color: '#b9c7e4', fontSize: 11 },
+      axisLine: { lineStyle: { color: 'rgba(255,255,255,0.12)' } },
+      axisTick: { show: false }
+    },
+    series: [
+      {
+        name: '男生', type: 'bar', stack: 'excused', barMaxWidth: 16,
+        data: rows.map(c => c.excused_male),
+        itemStyle: { color: '#3b82f6', borderRadius: [0, 0, 0, 0] },
+        label: { show: true, color: '#fff', fontSize: 10, formatter: p => p.value || '' }
+      },
+      {
+        name: '女生', type: 'bar', stack: 'excused', barMaxWidth: 16,
+        data: rows.map(c => c.excused_female),
+        itemStyle: { color: '#ec4899', borderRadius: [0, 3, 3, 0] },
+        label: { show: true, color: '#fff', fontSize: 10, formatter: p => p.value || '' }
+      }
+    ]
+  }
+})
+
+async function loadOverview() {
+  if (!overview.value) overviewLoading.value = true
+  const params = {}
+  if (statsDateRange.value?.length === 2) {
+    params.date_from = statsDateRange.value[0]
+    params.date_to = statsDateRange.value[1]
+  }
+  if (overviewGrade.value) params.grade = overviewGrade.value
+  try {
+    const res = await api.get('/attendance/school-overview', { params })
+    overview.value = res.data
+  } catch {
+    ElMessage.error('出勤总览加载失败，请稍后重试')
+  } finally {
+    overviewLoading.value = false
+  }
+}
+
+async function openClassDetail(row) {
+  detailClassId.value = row.class_id
+  statsClassId.value = row.class_id
+  classStats.value = null
+  await loadClassStats()
+}
+
+function backToOverview() {
+  detailClassId.value = null
+  statsClassId.value = null
+  classStats.value = null
+  if (!overview.value) loadOverview()
+}
+
+function switchToStats() {
+  activeTab.value = 'stats'
+  if (!overview.value) loadOverview()
+}
 
 function rateColor(rate) {
   if (rate >= 90) return '#67c23a'
@@ -406,16 +655,13 @@ onMounted(async () => {
   loadRecentSessions()
 
   // 驾驶舱快捷入口直达：/admin/attendance?tab=stats
-  // 未指定班级时自动选中第一个班，避免进来是一片空白
+  // 默认落地在「全校各班出勤总览」，不再自动选中某个班
   if (String(route.query.tab || '') === 'stats') {
     activeTab.value = 'stats'
-    if (!statsClassId.value && classes.value.length) {
-      statsClassId.value = classes.value[0].id
-    }
     if (!selectedClassId.value && editableClasses.value.length) {
       selectedClassId.value = editableClasses.value[0].id
     }
-    if (statsClassId.value) await loadClassStats()
+    await loadOverview()
   }
 })
 
@@ -620,6 +866,45 @@ async function saveSession() {
 }
 .stat-num { display: block; font-size: 26px; font-weight: 800; color: #a0b8ff; }
 .stat-label { font-size: 11px; color: #7d8fb9; letter-spacing: 0.5px; margin-top: 2px; }
+
+/* ===== 全校出勤总览：KPI ===== */
+.kpi-grid {
+  display: grid; gap: 12px; margin-bottom: 16px;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+}
+.kpi-card {
+  background: linear-gradient(150deg, rgba(255,255,255,0.07), rgba(255,255,255,0.03));
+  border: 1px solid rgba(255,255,255,0.1); border-radius: 14px;
+  padding: 14px 16px; min-width: 0;
+}
+.kpi-label { font-size: 12px; color: #8ea0c8; margin-bottom: 6px; }
+.kpi-value { font-size: 28px; font-weight: 800; line-height: 1.1; }
+.kpi-unit { font-size: 13px; font-weight: 600; margin-left: 3px; opacity: 0.75; }
+.kpi-sub { font-size: 11.5px; color: #7d8fb9; margin-top: 6px; display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* 性别着色，全站统一：男蓝 / 女粉 */
+.g-male { color: #60a5fa; font-weight: 600; }
+.g-female { color: #f472b6; font-weight: 600; }
+.g-sub { color: #64748b; font-weight: 400; font-size: 11.5px; }
+
+/* ===== 各班请假图表 ===== */
+.chart-card { padding: 14px 16px 6px; margin-bottom: 16px; }
+.chart-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+.chart-title { font-size: 14px; font-weight: 700; color: #e2e8f5; }
+.chart-hint { font-size: 11.5px; color: #64748b; }
+
+/* 总览表格：整行可点 */
+.overview-table :deep(.el-table__row) { cursor: pointer; }
+.class-link { color: #a0b8ff; font-weight: 600; }
+.class-link:hover { color: #c0d0ff; text-decoration: underline; text-underline-offset: 3px; }
+
+/* 明细视图标题 */
+.detail-title { font-size: 15px; font-weight: 700; color: #e2e8f5; margin-right: 4px; }
+
+/* 移动端卡片底部一行 */
+.mobile-row { display: flex; gap: 12px; font-size: 12px; color: #8ea0c8; flex-wrap: wrap; }
+
+.empty-tip { text-align: center; padding: 60px 0; color: #7d8fb9; font-size: 14px; }
 
 /* ===== CLICKABLE STUDENT NAME ===== */
 .student-link {

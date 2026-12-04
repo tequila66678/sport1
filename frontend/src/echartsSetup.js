@@ -11,9 +11,10 @@
  * 当前用法（已全量核对，无 dataZoom / toolbox / markLine / visualMap）：
  *   - 折线：学生成绩趋势、统计分析个人追踪、驾驶舱趋势
  *   - 饼图 / 雷达：驾驶舱
+ *   - 条形图：签到出勤总览（各班男女请假人次）
  */
 import { use } from 'echarts/core'
-import { LineChart, PieChart, RadarChart } from 'echarts/charts'
+import { LineChart, PieChart, RadarChart, BarChart } from 'echarts/charts'
 import {
   TitleComponent,
   TooltipComponent,
@@ -28,6 +29,7 @@ use([
   LineChart,
   PieChart,
   RadarChart,
+  BarChart,
   TitleComponent,
   TooltipComponent,
   GridComponent,

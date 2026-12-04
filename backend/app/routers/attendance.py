@@ -382,6 +382,202 @@ def class_stats(
     ).model_dump()
 
 
+@router.get("/school-overview")
+def school_overview(
+    date_from: Optional[date] = Query(None),
+    date_to: Optional[date] = Query(None),
+    grade: Optional[str] = Query(None),
+    current: Admin = Depends(get_current_admin),
+    school_id: Optional[int] = Depends(require_school),
+    db: Session = Depends(get_db),
+):
+    """全校各班出勤总览：一次 SQL 聚合，不做逐班/逐生循环。
+
+    口径说明（前端文案与之保持一致）：
+    - expected（应到人次）= 签到记录的条数，即「某班某场该到一个人」算一次；
+      用记录数而不是「学生数 × 场次」，避免漏记的学生把出勤率算低。
+    - 出勤率 = (出勤 + 迟到) / 应到人次
+    - 请假率 = 请假人次 / 应到人次
+    - 请假「人次」按记录累计；另有 excused_students 表示涉及多少个学生（去重）。
+    """
+    sid = school_id
+
+    # 班级（受学校 / 年级筛选）
+    class_q = db.query(Class)
+    if sid is not None:
+        class_q = class_q.filter(Class.school_id == sid)
+    if grade:
+        class_q = class_q.filter(Class.grade == grade)
+    classes = class_q.order_by(Class.grade, Class.name).all()
+    class_ids = [c.id for c in classes]
+    if not class_ids:
+        return {
+            "summary": {
+                "class_count": 0, "student_count": 0, "session_count": 0,
+                "expected": 0, "present": 0, "late": 0, "excused": 0, "absent": 0,
+                "attendance_rate": 0.0, "excused_rate": 0.0,
+                "excused_male": 0, "excused_female": 0, "excused_students": 0,
+            },
+            "classes": [],
+        }
+
+    # 班级人数（按性别）
+    roster = {
+        (cid, (g.value if hasattr(g, "value") else g)): n
+        for cid, g, n in db.query(Student.class_id, Student.gender, func.count(Student.id))
+        .filter(Student.class_id.in_(class_ids))
+        .group_by(Student.class_id, Student.gender)
+        .all()
+    }
+
+    # 场次数（受日期筛选）
+    sess_q = db.query(AttendanceSession.class_id, func.count(AttendanceSession.id)).filter(
+        AttendanceSession.class_id.in_(class_ids)
+    )
+    if date_from:
+        sess_q = sess_q.filter(AttendanceSession.session_date >= date_from)
+    if date_to:
+        sess_q = sess_q.filter(AttendanceSession.session_date <= date_to)
+    session_counts = dict(sess_q.group_by(AttendanceSession.class_id).all())
+
+    # 核心聚合：班级 × 性别 × 状态
+    agg_q = (
+        db.query(
+            AttendanceSession.class_id,
+            Student.gender,
+            AttendanceRecord.status,
+            func.count(AttendanceRecord.id),
+        )
+        .join(AttendanceSession, AttendanceSession.id == AttendanceRecord.session_id)
+        .join(Student, Student.id == AttendanceRecord.student_id)
+        .filter(AttendanceSession.class_id.in_(class_ids))
+    )
+    if date_from:
+        agg_q = agg_q.filter(AttendanceSession.session_date >= date_from)
+    if date_to:
+        agg_q = agg_q.filter(AttendanceSession.session_date <= date_to)
+    rows = agg_q.group_by(
+        AttendanceSession.class_id, Student.gender, AttendanceRecord.status
+    ).all()
+
+    # 涉及请假的去重学生数（按班）
+    excused_students_q = (
+        db.query(
+            AttendanceSession.class_id,
+            func.count(func.distinct(AttendanceRecord.student_id)),
+        )
+        .join(AttendanceSession, AttendanceSession.id == AttendanceRecord.session_id)
+        .filter(
+            AttendanceSession.class_id.in_(class_ids),
+            AttendanceRecord.status == AttendanceStatus.excused,
+        )
+    )
+    if date_from:
+        excused_students_q = excused_students_q.filter(AttendanceSession.session_date >= date_from)
+    if date_to:
+        excused_students_q = excused_students_q.filter(AttendanceSession.session_date <= date_to)
+    excused_students_map = dict(
+        excused_students_q.group_by(AttendanceSession.class_id).all()
+    )
+
+    # 按班汇总
+    bucket = {
+        cid: {
+            "present": 0, "late": 0, "excused": 0, "absent": 0,
+            "excused_male": 0, "excused_female": 0,
+            "absent_male": 0, "absent_female": 0,
+        }
+        for cid in class_ids
+    }
+    for cid, gender, status, n in rows:
+        st = status.value if hasattr(status, "value") else status
+        g = gender.value if hasattr(gender, "value") else gender
+        if cid not in bucket or st not in ("present", "late", "excused", "absent"):
+            continue
+        bucket[cid][st] += n
+        if st == "excused":
+            if g == "M":
+                bucket[cid]["excused_male"] += n
+            elif g == "F":
+                bucket[cid]["excused_female"] += n
+        elif st == "absent":
+            if g == "M":
+                bucket[cid]["absent_male"] += n
+            elif g == "F":
+                bucket[cid]["absent_female"] += n
+
+    class_list = []
+    totals = {k: 0 for k in (
+        "expected", "present", "late", "excused", "absent",
+        "excused_male", "excused_female", "absent_male", "absent_female",
+        "excused_students", "male", "female", "student_count", "session_count",
+    )}
+    for c in classes:
+        b = bucket[c.id]
+        expected = b["present"] + b["late"] + b["excused"] + b["absent"]
+        male = roster.get((c.id, "M"), 0)
+        female = roster.get((c.id, "F"), 0)
+        attended = b["present"] + b["late"]
+        row = {
+            "class_id": c.id,
+            "class_name": f"{_clean_grade(c.grade)}{c.name}",
+            "grade": _clean_grade(c.grade),
+            "student_count": male + female,
+            "male": male,
+            "female": female,
+            "session_count": session_counts.get(c.id, 0),
+            "expected": expected,
+            "present": b["present"],
+            "late": b["late"],
+            "excused": b["excused"],
+            "absent": b["absent"],
+            "excused_male": b["excused_male"],
+            "excused_female": b["excused_female"],
+            "absent_male": b["absent_male"],
+            "absent_female": b["absent_female"],
+            "excused_students": excused_students_map.get(c.id, 0),
+            "attendance_rate": round(attended / expected * 100, 1) if expected else 0.0,
+            "excused_rate": round(b["excused"] / expected * 100, 1) if expected else 0.0,
+        }
+        class_list.append(row)
+        for k in ("expected", "present", "late", "excused", "absent",
+                  "excused_male", "excused_female", "absent_male", "absent_female",
+                  "excused_students", "male", "female", "student_count", "session_count"):
+            totals[k] += row[k]
+
+    expected = totals["expected"]
+    summary = {
+        "class_count": len(classes),
+        "student_count": totals["student_count"],
+        "session_count": totals["session_count"],
+        "expected": expected,
+        "present": totals["present"],
+        "late": totals["late"],
+        "excused": totals["excused"],
+        "absent": totals["absent"],
+        "excused_male": totals["excused_male"],
+        "excused_female": totals["excused_female"],
+        "absent_male": totals["absent_male"],
+        "absent_female": totals["absent_female"],
+        "excused_students": totals["excused_students"],
+        "male": totals["male"],
+        "female": totals["female"],
+        "attendance_rate": round((totals["present"] + totals["late"]) / expected * 100, 1) if expected else 0.0,
+        "excused_rate": round(totals["excused"] / expected * 100, 1) if expected else 0.0,
+    }
+
+    return {"summary": summary, "classes": class_list}
+
+
+def _clean_grade(grade: Optional[str]) -> str:
+    """历史脏数据里年级存过字符串 "None"，展示前兜底成空串。"""
+    if grade is None:
+        return ""
+    if isinstance(grade, str) and grade.strip() in ("None", "null", ""):
+        return ""
+    return str(grade)
+
+
 @router.get("/warnings")
 def warnings(
     threshold: float = Query(80.0, ge=0, le=100, description="出勤率预警阈值"),
