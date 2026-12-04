@@ -40,6 +40,22 @@ def _get_class(db, sid, class_id):
         q = q.filter(Class.school_id == sid)
     return q.first()
 
+def _scores_by_student_event(scores):
+    """按 (student_id, event_id) 预分组，组内按 test_date 升序。
+
+    替代「对每个 (学生, 项目) 组合再把整张成绩表扫一遍」的写法：
+    那种写法是 O(学生 × 项目 × 成绩)，全校 538×33×2583 ≈ 4586 万次比较，
+    线上弱 CPU 下会卡到分钟级、接口直接超时；预分组后是 O(成绩)，2583 次就够。
+    三个统计接口（班级/年级/全校）曾各写了一遍同样的三重循环。
+    """
+    grouped = defaultdict(list)
+    for sc in scores:
+        grouped[(sc.student_id, sc.event_id)].append(sc)
+    for lst in grouped.values():
+        lst.sort(key=lambda x: x.test_date)
+    return grouped
+
+
 def _pick_best_in_window(scores, days=365):
     """Keep best earned_score per (student_id, event_id) within the last `days` days.
     Returns dict {(student_id, event_id): Score}"""
@@ -511,13 +527,11 @@ def class_stats(
     risk_events = sorted(event_avgs, key=lambda x: x["avg_score"])[:5]
 
     warning_students = []
+    score_hist = _scores_by_student_event(all_scores)
     for s in students:
         for e in events:
-            student_scores = sorted(
-                [sc for sc in all_scores if sc.student_id == s.id and sc.event_id == e.id],
-                key=lambda x: x.test_date
-            )
-            if len(student_scores) >= 2:
+            student_scores = score_hist.get((s.id, e.id))
+            if student_scores and len(student_scores) >= 2:
                 prev_score = student_scores[-2].earned_score
                 curr_score = student_scores[-1].earned_score
                 if prev_score - curr_score >= 2:
@@ -1077,13 +1091,11 @@ def school_stats(
     risk_classes.sort(key=lambda x: x["predicted_avg_score"])
 
     warning_students = []
+    score_hist = _scores_by_student_event(all_scores)
     for s in all_students:
         for e in events:
-            student_scores = sorted(
-                [sc for sc in all_scores if sc.student_id == s.id and sc.event_id == e.id],
-                key=lambda x: x.test_date
-            )
-            if len(student_scores) >= 2:
+            student_scores = score_hist.get((s.id, e.id))
+            if student_scores and len(student_scores) >= 2:
                 prev = student_scores[-2].earned_score
                 curr = student_scores[-1].earned_score
                 if prev - curr >= 2:
@@ -1210,13 +1222,11 @@ def grade_stats(
         risk_classes.sort(key=lambda x: x["predicted_avg_score"])
 
         warning_students = []
+        score_hist = _scores_by_student_event(all_scores)
         for s in grade_students:
             for e in events:
-                student_scores = sorted(
-                    [sc for sc in all_scores if sc.student_id == s.id and sc.event_id == e.id],
-                    key=lambda x: x.test_date
-                )
-                if len(student_scores) >= 2:
+                student_scores = score_hist.get((s.id, e.id))
+                if student_scores and len(student_scores) >= 2:
                     prev = student_scores[-2].earned_score
                     curr = student_scores[-1].earned_score
                     if prev - curr >= 2:
