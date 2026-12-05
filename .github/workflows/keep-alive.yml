@@ -1,39 +1,55 @@
-# 定时敲一下 Render 服务，避免免费实例空闲休眠导致「第一次打开要等半分钟」。
+# 定时敲 Render 服务，避免免费实例空闲休眠导致「第一次打开要等半分钟」。
 #
-# 背景：Render 免费档 Web Service 在约 15 分钟无请求后会被挂起，
-# 下一次访问要重新冷启动容器（装依赖 + 建表检查 + 唤醒），通常 30-60 秒。
-# 这不是代码问题，只能用持续有请求的方式绕过。
+# 背景：Render 免费档 Web Service 在约 15 分钟无请求后挂起，下一次访问要重新
+# 冷启动容器，通常 30-60 秒。免费档没有自带保活，只能靠外部持续请求。
 #
-# 成本：每 10 分钟一次，每次约 10-20 秒，一天约 40 分钟以内；
-# 私有仓库每月 2000 分钟免费额度够用。公开仓库不计量。
+# 为什么不用「每 10 分钟一个短任务」：
+#   1) GitHub 对 `*/10` 这类高频 cron 极不可靠，公开仓库上会被大量丢弃。
+#      实测两次运行相隔 6 小时 48 分（配置要求 10 分钟）。
+#   2) 即使跑起来，5 秒就结束，敲完门就走，Render 照样在 15 分钟后睡过去。
 #
-# 注意：GitHub 会在仓库连续 60 天没有任何提交后自动停用 schedule 任务，
-# 到时候在 Actions 页面点一下 "Enable workflow" 即可恢复。
+# 现方案：长驻接力。每个 job 持续 5 小时 50 分，期间每 5 分钟敲一次；
+# cron 每 2 小时起一个新 job，前后重叠约 3 小时 50 分。
+# 也就是说，必须连续丢掉 3 次 cron（约 6 小时）才会真正断掉。
+#
+# 额度：Render 免费实例每月 750 小时，本配置约 660 小时/月，留有余量。
+# 覆盖时段为北京时间 05:00 至次日 02:50，凌晨约 2 小时允许休眠。
+#
+# 注意：仓库连续 60 天没有提交后，GitHub 会自动停用 schedule，
+# 届时到 Actions 页面点一次 "Enable workflow" 即可恢复。
 name: keep-alive
 
 on:
   schedule:
-    # 每 10 分钟（GitHub 的 cron 不保证准时，高峰期可能推迟几分钟，
-    # 所以间隔要明显小于 Render 的 15 分钟休眠阈值）
-    - cron: '*/10 * * * *'
+    # 全部为 UTC（北京时间 = UTC + 8）
+    - cron: '0 21,23 * * *'    # 北京 05:00、07:00
+    - cron: '0 1-15/2 * * *'   # 北京 09:00 起每 2 小时一次，至 23:00
   # 支持手动触发，方便验证配置是否生效
   workflow_dispatch:
 
-# 同一时间只跑一个，避免排队堆积
-concurrency:
-  group: keep-alive
-  cancel-in-progress: false
-
 jobs:
-  ping:
+  keep-awake:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # 单 job 上限 6 小时；留 8 分钟余量给循环尾部与收尾
+    timeout-minutes: 358
     steps:
-      - name: Ping health endpoint
+      - name: 每 5 分钟请求一次 /api/health，持续约 5 小时 50 分
         run: |
-          code=$(curl -s -o /dev/null -w '%{http_code}' \
-            --max-time 90 --retry 2 --retry-delay 5 \
-            https://sport1-6vam.onrender.com/api/health)
-          echo "HTTP $code"
-          # 冷启动时首包可能较慢，只要最终返回 200 就算唤醒成功
-          [ "$code" = "200" ] || { echo "唤醒失败：$code"; exit 1; }
+          URL="https://sport1-6vam.onrender.com/api/health"
+          END=$(( $(date +%s) + 21000 ))   # 21000 秒 = 350 分钟
+          ok=0
+          fail=0
+          while [ "$(date +%s)" -lt "$END" ]; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' \
+              --max-time 60 --retry 2 --retry-delay 5 "$URL" 2>/dev/null || echo 000)
+            if [ "$code" = "200" ]; then
+              ok=$((ok + 1))
+            else
+              fail=$((fail + 1))
+            fi
+            printf '%s UTC  HTTP %s  (ok=%d fail=%d)\n' \
+              "$(date -u '+%m-%d %H:%M')" "$code" "$ok" "$fail"
+            # 加 0-39 秒抖动，避免多个 job 在同一时刻完全同步
+            sleep $(( 300 + RANDOM % 40 ))
+          done
+          printf '本轮结束：成功 %d 次，失败 %d 次\n' "$ok" "$fail"
