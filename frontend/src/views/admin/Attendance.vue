@@ -246,50 +246,65 @@
           <VChart :option="excusedChartOption" autoresize :style="{ height: chartHeight }" />
         </div>
 
-        <!-- 各班明细表 -->
-        <div v-if="overview && !isMobile" class="glass-card">
+        <!-- 各班明细表：排行榜式，签到率默认从高到低 -->
+        <div v-if="overview && !isMobile" class="glass-card table-card">
+          <div class="chart-head">
+            <span class="chart-title">各班签到情况</span>
+            <span class="chart-hint">按签到率排序 · 点任意行看该班学生明细</span>
+          </div>
           <el-table :data="overview.classes" stripe class="overview-table"
-            max-height="calc(100vh - 300px)" @row-click="openClassDetail">
-            <el-table-column label="班级" min-width="110">
+            :default-sort="{ prop: 'attendance_rate', order: 'descending' }"
+            max-height="calc(100vh - 340px)" @row-click="openClassDetail">
+            <el-table-column label="班级" min-width="128">
               <template #default="{ row }">
                 <span class="class-link">{{ row.class_name }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="人数" width="112">
+            <el-table-column prop="male" label="男生" width="70" align="center" sortable>
               <template #default="{ row }">
-                {{ row.student_count }}
-                <span class="g-sub">（<span class="g-male">{{ row.male }}</span>/<span class="g-female">{{ row.female }}</span>）</span>
+                <span class="num-male">{{ row.male }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="session_count" label="场次" width="70" align="center" />
-            <el-table-column prop="expected" label="应到" width="70" align="center" />
-            <el-table-column label="请假（男/女）" width="122" align="center">
+            <el-table-column prop="female" label="女生" width="70" align="center" sortable>
               <template #default="{ row }">
-                <span class="g-male">{{ row.excused_male }}</span>
-                <span class="g-sub"> / </span>
-                <span class="g-female">{{ row.excused_female }}</span>
+                <span class="num-female">{{ row.female }}</span>
               </template>
             </el-table-column>
-            <el-table-column label="请假率" width="88" align="center">
+            <el-table-column prop="session_count" label="签到次数" width="96" align="center" sortable>
               <template #default="{ row }">
-                <span :style="{ color: row.excused_rate >= 10 ? '#fbbf24' : '#94a3b8', fontWeight: 600 }">
-                  {{ row.excused_rate }}%
-                </span>
+                <span class="num-strong">{{ row.session_count }}</span>
+                <span class="cell-unit">次</span>
               </template>
             </el-table-column>
-            <el-table-column label="缺勤" width="76" align="center">
+            <el-table-column prop="expected" label="应签到" width="90" align="center" sortable>
               <template #default="{ row }">
-                <span :style="{ color: row.absent > 0 ? '#f87171' : '#64748b', fontWeight: row.absent > 0 ? 600 : 400 }">
-                  {{ row.absent }}
-                </span>
+                {{ row.expected }}<span class="cell-unit">人次</span>
               </template>
             </el-table-column>
-            <el-table-column label="出勤率" min-width="168">
+            <el-table-column label="实到" width="80" align="center">
+              <template #default="{ row }">
+                <span class="num-strong">{{ row.present + row.late }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="请假" width="92" align="center">
+              <template #default="{ row }">
+                <div v-if="row.excused"
+                  :title="`请假 ${row.excused} 人次（男 ${row.excused_male} / 女 ${row.excused_female}）` + (row.absent ? `，缺勤 ${row.absent} 人次` : '')">
+                  <span class="num-warn">{{ row.excused }}</span>
+                  <div class="cell-sub">
+                    <span class="g-male">{{ row.excused_male }}</span>/<span class="g-female">{{ row.excused_female }}</span>
+                  </div>
+                </div>
+                <span v-else class="cell-zero"
+                  :title="row.absent ? `无请假，缺勤 ${row.absent} 人次` : '无请假、无缺勤'">—</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="attendance_rate" label="签到率" min-width="200" sortable>
               <template #default="{ row }">
                 <div class="rate-cell">
                   <el-progress :percentage="row.attendance_rate" :color="rateColor(row.attendance_rate)"
-                    :stroke-width="14" :show-text="false" style="flex:1" />
-                  <span :style="{ color: rateColor(row.attendance_rate), fontWeight: 'bold', fontSize: '13px', marginLeft: '10px', minWidth: '46px', textAlign: 'right' }">
+                    :stroke-width="16" :show-text="false" style="flex:1" />
+                  <span class="rate-num" :style="{ color: rateColor(row.attendance_rate) }">
                     {{ row.attendance_rate }}%
                   </span>
                 </div>
@@ -303,13 +318,17 @@
           <div v-for="c in overview.classes" :key="c.class_id" class="student-card" @click="openClassDetail(c)">
             <div class="sc-top">
               <span class="sc-name">{{ c.class_name }}</span>
-              <span :style="{ color: rateColor(c.attendance_rate), fontWeight: 'bold' }">{{ c.attendance_rate }}%</span>
+              <span class="rate-num" :style="{ color: rateColor(c.attendance_rate) }">{{ c.attendance_rate }}%</span>
             </div>
-            <el-progress :percentage="c.attendance_rate" :color="rateColor(c.attendance_rate)" :stroke-width="8" style="margin:8px 0" />
+            <el-progress :percentage="c.attendance_rate" :color="rateColor(c.attendance_rate)" :stroke-width="10" style="margin:8px 0 10px" />
             <div class="mobile-row">
-              <span>{{ c.student_count }}人</span>
-              <span>请假 <b class="g-male">{{ c.excused_male }}</b>/<b class="g-female">{{ c.excused_female }}</b></span>
-              <span v-if="c.absent">缺勤 {{ c.absent }}</span>
+              <span class="num-male">男生 {{ c.male }}</span>
+              <span class="num-female">女生 {{ c.female }}</span>
+              <span>签到 {{ c.session_count }} 次</span>
+              <span>应签到 {{ c.expected }}</span>
+              <span v-if="c.excused">请假 {{ c.excused }}（男{{ c.excused_male }}/女{{ c.excused_female }}）</span>
+              <span v-else>无请假</span>
+              <span v-if="c.absent" class="num-warn">缺勤 {{ c.absent }}</span>
             </div>
           </div>
         </div>
@@ -870,7 +889,8 @@ async function saveSession() {
 /* ===== 全校出勤总览：KPI ===== */
 .kpi-grid {
   display: grid; gap: 12px; margin-bottom: 16px;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  /* 最小列宽 140px：400px 窄屏下两列也只占 292px，不会把容器撑出横向滚动 */
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
 }
 .kpi-card {
   background: linear-gradient(150deg, rgba(255,255,255,0.07), rgba(255,255,255,0.03));
@@ -886,6 +906,19 @@ async function saveSession() {
 .g-male { color: #60a5fa; font-weight: 600; }
 .g-female { color: #f472b6; font-weight: 600; }
 .g-sub { color: #64748b; font-weight: 400; font-size: 11.5px; }
+
+/* ===== 各班签到明细表 ===== */
+.table-card { padding: 12px 16px 8px; }
+/* 男/女生人数：单独成列，不再挤在括号里 */
+.num-male { color: #60a5fa; font-weight: 700; font-size: 14px; }
+.num-female { color: #f472b6; font-weight: 700; font-size: 14px; }
+.num-strong { color: #e2e8f5; font-weight: 700; font-size: 14px; }
+.num-warn { color: #fbbf24; font-weight: 700; font-size: 14px; }
+.cell-unit { font-size: 11px; color: #64748b; margin-left: 2px; }
+.cell-sub { font-size: 11px; color: #7d8fb9; line-height: 1.25; margin-top: 1px; }
+.cell-zero { color: #475569; }
+.rate-num { font-size: 15px; font-weight: 800; min-width: 54px; text-align: right; }
+.overview-table :deep(.el-table__cell) { padding: 9px 0; }
 
 /* ===== 各班请假图表 ===== */
 .chart-card { padding: 14px 16px 6px; margin-bottom: 16px; }
