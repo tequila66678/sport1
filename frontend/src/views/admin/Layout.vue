@@ -244,8 +244,8 @@ function logout() {
   --el-fill-color-blank: #fff;
   --el-border-color: #dcdfe6;
 }
-.topbar-left { display: flex; align-items: center; gap: 4px; }
-.topbar-right { display: flex; align-items: center; gap: 12px; }
+.topbar-left { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.topbar-right { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
 
 /* Nav trigger button */
 .nav-trigger {
@@ -256,6 +256,8 @@ function logout() {
 .topbar-brand {
   font-size: 15px; font-weight: 700; color: #303133;
   white-space: nowrap; user-select: none;
+  /* 窄屏时允许收缩并省略，避免把顶栏撑出视口 */
+  min-width: 0; overflow: hidden; text-overflow: ellipsis;
 }
 
 /* Current school */
@@ -299,6 +301,17 @@ function logout() {
   .current-school { display: none; }
   .role-badge { display: none; }
   .nav-drawer { width: 240px; }
+  /* 顶栏在窄屏收紧：隐藏用户名、品牌省略，保证「退出」按钮不被挤出屏幕 */
+  .user-name { display: none; }
+  .topbar { padding: 0 10px; gap: 8px; }
+  .topbar-right { gap: 8px; }
+  .school-switch { width: 112px; }
+}
+
+@media (max-width: 420px) {
+  /* 超窄屏再让品牌整体让位，只留导航按钮 + 右侧操作区 */
+  .topbar-brand { display: none; }
+  .school-switch { width: 96px; }
 }
 </style>
 
