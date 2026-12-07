@@ -241,7 +241,7 @@
         <div v-if="!isMobile && excusedChartOption" class="glass-card chart-card">
           <div class="chart-head">
             <span class="chart-title">各班请假人次</span>
-            <span class="chart-hint">按性别拆分 · 单位：人次</span>
+            <span class="chart-hint">按性别拆分 · 单位：人次 · 班名下方为考勤次数</span>
           </div>
           <VChart :option="excusedChartOption" autoresize :style="{ height: chartHeight }" />
         </div>
@@ -512,7 +512,8 @@ const detailClassName = computed(() => {
 
 const chartHeight = computed(() => {
   const n = overview.value?.classes?.filter(c => c.session_count > 0).length || 0
-  return `${Math.max(200, n * 30 + 70)}px`
+  // 每行要放两行文字（班名 + 考勤次数），行高从 30 提到 34
+  return `${Math.max(200, n * 34 + 76)}px`
 })
 
 /** 各班请假人次（男女堆叠）。只用有签到记录的班级，避免空行撑高图表。 */
@@ -525,7 +526,12 @@ const excusedChartOption = computed(() => {
       axisPointer: { type: 'shadow' },
       formatter: (ps) => {
         const c = rows[ps[0].dataIndex]
-        return `${c.class_name}<br/>请假 ${c.excused} 人次（男 ${c.excused_male} / 女 ${c.excused_female}）<br/>请假率 ${c.excused_rate}%`
+        return [
+          `<b>${c.class_name}</b>`,
+          `考勤 ${c.session_count} 次 · 应签到 ${c.expected} 人次`,
+          `请假 ${c.excused} 人次（男 ${c.excused_male} / 女 ${c.excused_female}）`,
+          `请假率 ${c.excused_rate}% · 签到率 ${c.attendance_rate}%`
+        ].join('<br/>')
       }
     },
     legend: { data: ['男生', '女生'], bottom: 0, textStyle: { color: '#b9c7e4', fontSize: 12 } },
@@ -540,7 +546,15 @@ const excusedChartOption = computed(() => {
       type: 'category',
       inverse: true,
       data: rows.map(c => c.class_name),
-      axisLabel: { color: '#b9c7e4', fontSize: 11 },
+      // 班名下方补一行灰色的「考勤 N 次」，避免不同场次的班级被直接横比
+      axisLabel: {
+        margin: 10,
+        formatter: (val, i) => `{n|${val}}\n{s|考勤 ${rows[i]?.session_count ?? 0} 次}`,
+        rich: {
+          n: { color: '#b9c7e4', fontSize: 11, lineHeight: 15, align: 'right' },
+          s: { color: '#8ea0c8', fontSize: 10, lineHeight: 14, align: 'right' }
+        }
+      },
       axisLine: { lineStyle: { color: 'rgba(255,255,255,0.12)' } },
       axisTick: { show: false }
     },
