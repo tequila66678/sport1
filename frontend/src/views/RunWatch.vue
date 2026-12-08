@@ -46,8 +46,8 @@
         </div>
 
         <p class="hint">
-          每有学生冲线 → 点一次 <b>压线</b> 记名次与时间 → 点他的名字完成配对。<br />
-          名次与配对分开记，连到两人也不会漏。
+          每有学生冲线 → 点一次 <b>压线</b> 记下名次与时间 → 点他的名字完成配对。<br />
+          两人几乎同时到线：点该名次右侧 <b>＋</b>，就把同一成绩配给多人（同到）。
         </p>
 
         <button class="big primary" @click="start" :disabled="!canStart">▶ 开始计时</button>
@@ -66,9 +66,8 @@
             <span class="tap-hint">{{ tapHint }}</span>
           </template>
           <template v-else>
-            <span class="arrived">已到线 {{ laps.length }}</span>
-            <span class="of">/ {{ groupStudents.length }} 人</span>
-            <span class="paired">已配对 {{ pairedCount }}</span>
+            <span class="arrived">名次 {{ laps.length }}</span>
+            <span class="paired">已配 {{ pairedCount }} / {{ groupStudents.length }} 人</span>
           </template>
         </div>
       </div>
@@ -76,12 +75,20 @@
       <!-- 名次表 -->
       <div ref="lapList" class="laps">
         <div v-for="(l, i) in laps" :key="l.id"
-             :class="['lap-row', { unpaired: !l.student, active: targetLap && targetLap.id === l.id }]"
+             :class="['lap-row', { unpaired: !lapFull(l), active: targetLap && targetLap.id === l.id, tie: l.slots > 1 }]"
              @click="focusLap(l)">
-          <span class="lp-no">{{ i + 1 }}</span>
+          <span class="lp-no">{{ rankOf(l) }}</span>
           <span class="lp-time">{{ fmtRun(l.timeMs) }}</span>
-          <span class="lp-name" :class="{ none: !l.student }">{{ l.student ? l.student.name : '待点名' }}</span>
-          <button v-if="l.student" class="lp-x" @click.stop="unbind(l)">✕</button>
+          <span v-if="l.slots > 1" class="tie-x">×{{ l.slots }}</span>
+          <span class="lp-names">
+            <button v-for="s in l.students" :key="s.id" class="name-chip" title="点一下可取消这位学生"
+                    @click.stop="unbindStudent(l, s)">{{ s.name }}</button>
+            <span v-if="!lapFull(l)" class="need">
+              {{ l.students.length ? `还需 ${l.slots - l.students.length} 人` : '待点名' }}
+            </span>
+          </span>
+          <button :class="['lp-plus', { strong: !lapFull(l) }]"
+                  title="同到：这一名次再记一人（同一成绩）" @click.stop="addTie(l)">＋</button>
         </div>
         <div v-if="!laps.length" class="lap-empty">等待第一位学生冲线…</div>
       </div>
@@ -90,7 +97,11 @@
       <div class="picker">
         <div class="picker-head">
           <template v-if="targetLap">
-            给 <b>第 {{ lapNo(targetLap) }} 名</b>（{{ fmtRun(targetLap.timeMs) }}）配对 → 点名字
+            给 <b>第 {{ rankOf(targetLap) }} 名</b>（{{ fmtRun(targetLap.timeMs) }}）配对
+            <span v-if="targetLap.slots > 1" class="tie-tag">
+              同到 {{ targetLap.students.length }}/{{ targetLap.slots }}
+            </span>
+            → 点名字
           </template>
           <template v-else>全部已配对，等下一人冲线</template>
           <span class="picker-left">剩 {{ remainingStudents.length }} 人</span>
@@ -118,36 +129,40 @@
       <div class="card wide">
         <h2>核对成绩 · {{ className }} {{ groupLabel }}</h2>
         <p class="sub">
-          到线 {{ laps.length }} 人 · 已配对 {{ pairedLaps.length }} 人
-          <span v-if="unpairedLaps.length" class="warn-line">· 还有 {{ unpairedLaps.length }} 个名次未配对</span>
+          记录 {{ laps.length }} 个名次 · 已配对 {{ pairedCount }} 人
+          <span v-if="unpairedLaps.length" class="warn-line">· 还有 {{ unpairedLaps.length }} 个名次未配满</span>
         </p>
-        <p class="note">成绩按秒入库（如 3'45），本页计时保留到 0.01 秒。</p>
+        <p class="note">成绩按秒入库（如 3'45），本页计时保留到 0.01 秒。同到的几名学生共用同一成绩。</p>
 
         <table>
           <thead>
-            <tr><th>名次</th><th>成绩</th><th>学生</th><th>上传</th><th></th></tr>
+            <tr><th>名次</th><th>成绩</th><th>学生</th><th>同到</th></tr>
           </thead>
           <tbody>
-            <tr v-for="(l, i) in laps" :key="l.id" :class="{ 'row-warn': !l.student }">
-              <td class="c">{{ i + 1 }}</td>
+            <tr v-for="(l, i) in laps" :key="l.id" :class="{ 'row-warn': !lapFull(l) }">
+              <td class="c">{{ rankOf(l) }}</td>
               <td class="t">{{ fmtRun(l.timeMs) }}</td>
               <td>
-                <span v-if="l.student" class="name-ok">{{ l.student.name }}</span>
-                <select v-else class="pick-select" @change="bindFromSelect($event, l)">
-                  <option value="">选择学生…</option>
+                <div v-for="s in l.students" :key="s.id" class="st-line">
+                  <span class="name-ok">{{ s.name }}</span>
+                  <span v-if="uploadRes[s.id]">
+                    <span v-if="uploadRes[s.id].ok" class="ok" :title="'入库成绩 ' + (uploadRes[s.id].raw_value || '')">
+                      ✓ {{ uploadRes[s.id].earned_score }}分
+                    </span>
+                    <span v-else class="err">{{ '✗ ' + (uploadRes[s.id].reason || '失败') }}</span>
+                  </span>
+                  <button class="mini-x" @click="unbindStudent(l, s)">✕</button>
+                </div>
+                <select v-if="!lapFull(l)" class="pick-select" @change="bindFromSelect($event, l)">
+                  <option value="">补配学生…</option>
                   <option v-for="s in selectableFor(l)" :key="s.id" :value="s.id">{{ s.name }}（{{ s.student_id }}）</option>
                 </select>
               </td>
-              <td class="c">
-                <span v-if="l.student && uploadRes[l.student.id]">
-                  <span v-if="uploadRes[l.student.id].ok" class="ok" :title="'入库成绩 ' + (uploadRes[l.student.id].raw_value || '')">
-                    ✓ {{ uploadRes[l.student.id].earned_score }}分
-                  </span>
-                  <span v-else class="err">{{ '✗ ' + (uploadRes[l.student.id].reason || '失败') }}</span>
-                </span>
-              </td>
-              <td class="c">
-                <button v-if="l.student" class="mini" @click="unbind(l)">改</button>
+              <td class="c tie-cell">
+                <button class="mini" title="这个成绩再多一个人（同到）" @click="addTie(l)">＋</button>
+                <button class="mini" title="减少同到名额" :disabled="l.slots <= 1 || l.slots <= l.students.length"
+                        @click="shrinkTie(l)">－</button>
+                <div v-if="l.slots > 1" class="tie-num">{{ l.students.length }}/{{ l.slots }}</div>
               </td>
             </tr>
           </tbody>
@@ -157,8 +172,8 @@
           <button v-if="unpairedLaps.length" class="ghost small" @click="fillByRoster">按名单顺序补填</button>
         </div>
 
-        <button class="big primary" @click="upload" :disabled="!pairedLaps.length || uploading">
-          {{ uploading ? '上传中…' : pairedLaps.length ? `上传 ${pairedLaps.length} 人成绩` : '（无可上传成绩）' }}
+        <button class="big primary" @click="upload" :disabled="!pairedCount || uploading">
+          {{ uploading ? '上传中…' : pairedCount ? `上传 ${pairedCount} 人成绩` : '（无可上传成绩）' }}
         </button>
         <p v-for="(m, i) in messages" :key="i" :class="m.ok ? 'ok' : 'err'">{{ m.text }}</p>
         <button class="ghost" @click="resetAll">再来一批</button>
@@ -263,8 +278,9 @@ function tap() {
   lastTapAt = now
   manualTargetId.value = null                // 新名次出现 → 目标回到最早的未配对
   const timeMs = Math.round(now - startMs)
-  laps.value.push({ id: ++lapSeq, timeMs, student: null })
-  showHint(`✓ 第 ${laps.value.length} 名 · ${fmtRun(timeMs)}`)
+  const lap = { id: ++lapSeq, timeMs, students: [], slots: 1 }
+  laps.value.push(lap)
+  showHint(`✓ 第 ${rankOf(lap)} 名 · ${fmtRun(timeMs)}`)
   if (navigator.vibrate) { try { navigator.vibrate(25) } catch (e) {} }
   scrollLapsToBottom()
   saveState()
@@ -285,50 +301,74 @@ function scrollLapsToBottom() {
 
 function undo() {
   const last = laps.value.pop()
-  if (last && last.student) manualTargetId.value = null
+  if (last) manualTargetId.value = null
   saveState()
 }
 
 /* ---------------- 配对 ---------------- */
 
-const pairedCount = computed(() => laps.value.filter(l => l.student).length)
-const pairedLaps = computed(() => laps.value.filter(l => l.student))
-const unpairedLaps = computed(() => laps.value.filter(l => !l.student))
+// 一个名次可挂多人：slots = 该名次应记几人（同到时 >1），students = 实际配到的人
+function lapFull(l) { return l.students.length >= l.slots }
 
-function lapNo(l) { return laps.value.indexOf(l) + 1 }
+const pairedCount = computed(() => laps.value.reduce((n, l) => n + l.students.length, 0))
+const unpairedLaps = computed(() => laps.value.filter(l => !lapFull(l)))
 
-// 配对目标：优先「手动点选的名次」（仍未配对时），否则最早一个未配对名次（按到达顺序补）
+// 名次按「占几个位次」累计：三人同到第 1 名 → 下一批是第 4 名（并列后跳号）
+function rankOf(l) {
+  let n = 1
+  for (const x of laps.value) {
+    if (x.id === l.id) return n
+    n += Math.max(x.slots, 1)
+  }
+  return n
+}
+
+// 配对目标：优先「手动点选的名次」（还没配满时），否则最早一个没配满的名次（按到达顺序补）
 const targetLap = computed(() => {
   const mt = manualTargetId.value
   if (mt) {
     const l = laps.value.find(x => x.id === mt)
-    if (l && !l.student) return l
+    if (l && !lapFull(l)) return l
   }
-  return laps.value.find(l => !l.student) || null
+  return laps.value.find(l => !lapFull(l)) || null
 })
 
-const boundIds = computed(() => new Set(laps.value.filter(l => l.student).map(l => l.student.id)))
+const boundIds = computed(() => new Set(laps.value.flatMap(l => l.students.map(s => s.id))))
 
 const remainingStudents = computed(() => groupStudents.value.filter(s => !boundIds.value.has(s.id)))
 
 function focusLap(l) {
-  if (!l.student) manualTargetId.value = l.id
+  if (!lapFull(l)) manualTargetId.value = l.id
 }
 
 function bindStudent(s) {
   const l = targetLap.value
   if (!l) return
   if (boundIds.value.has(s.id)) return
-  l.student = { id: s.id, name: s.name, student_id: s.student_id }
-  manualTargetId.value = null
+  l.students.push({ id: s.id, name: s.name, student_id: s.student_id })
+  if (lapFull(l)) manualTargetId.value = null
   saveState()
 }
 
-function unbind(l) {
-  if (!l.student) return
-  l.student = null
+function unbindStudent(l, s) {
+  const i = l.students.findIndex(x => x.id === s.id)
+  if (i < 0) return
+  l.students.splice(i, 1)
   uploadRes.value = {}
-  manualTargetId.value = l.id       // 解绑后直接成为配对目标，方便马上改
+  manualTargetId.value = l.id       // 空出一位 → 立刻成为配对目标，方便补人
+  saveState()
+}
+
+// 同到：这个名次再记一人，成绩与他人完全相同（同一 timeMs）
+function addTie(l) {
+  if (l.slots >= 10) return
+  l.slots++
+  saveState()
+}
+
+function shrinkTie(l) {
+  if (l.slots <= 1 || l.slots <= l.students.length) return
+  l.slots--
   saveState()
 }
 
@@ -340,20 +380,26 @@ function bindFromSelect(e, l) {
   const id = Number(e.target.value)
   const s = groupStudents.value.find(x => x.id === id)
   if (!s) return
-  l.student = { id: s.id, name: s.name, student_id: s.student_id }
+  l.students.push({ id: s.id, name: s.name, student_id: s.student_id })
+  e.target.value = ''
   uploadRes.value = {}
   saveState()
 }
 
-// 核对页兜底：把剩下的名次按名单顺序一次填掉（现场漏点名字时用，需确认）
+// 核对页兜底：把名次空位按名单顺序一次填满（现场漏点名字时用，需确认）
 function fillByRoster() {
   const rest = unpairedLaps.value
   const cand = remainingStudents.value
   if (!rest.length || !cand.length) return
-  const n = Math.min(rest.length, cand.length)
-  if (!confirm(`将把 ${n} 个未配对名次，按名单顺序依次填入：\n${cand.slice(0, n).map(s => s.name).join('、')}\n\n仅在确认名次顺序与名单顺序一致时使用。`)) return
-  for (let i = 0; i < n; i++) {
-    rest[i].student = { id: cand[i].id, name: cand[i].name, student_id: cand[i].student_id }
+  const need = rest.reduce((n, l) => n + (l.slots - l.students.length), 0)
+  const n = Math.min(need, cand.length)
+  if (!confirm(`将把 ${n} 个空位按名单顺序依次填入：\n${cand.slice(0, n).map(s => s.name).join('、')}\n\n仅在确认名次顺序与名单顺序一致时使用。`)) return
+  let k = 0
+  for (const l of rest) {
+    while (l.students.length < l.slots && k < n) {
+      const s = cand[k++]
+      l.students.push({ id: s.id, name: s.name, student_id: s.student_id })
+    }
   }
   uploadRes.value = {}
   saveState()
@@ -453,33 +499,36 @@ function resetAll() {
 /* ---------------- 上传 ---------------- */
 
 async function upload() {
-  if (!pairedLaps.value.length || uploading.value) return
+  if (!pairedCount.value || uploading.value) return
   if (!currentEvent.value) {
     messages.value = [{ ok: false, text: '本组别对应的项目不存在（可能已被删除），请重新选择后上传' }]
     return
   }
+  // 同到：同一名次的多名学生共用这个 timeMs，各提交一条
+  const rows = []
+  for (const l of laps.value) for (const s of l.students) rows.push({ sid: s.id, name: s.name, time_ms: l.timeMs })
   uploading.value = true; messages.value = []
   try {
     const res = await api.post('/device/scores', {
       event_id: currentEvent.value.id,
-      scores: pairedLaps.value.map(l => ({ student_id: l.student.id, time_ms: l.timeMs })),
+      scores: rows.map(r => ({ student_id: r.sid, time_ms: r.time_ms })),
     })
     const bySid = {}
     res.data.forEach(i => { bySid[i.student_id] = i })
     uploadRes.value = bySid
-    const failed = pairedLaps.value.filter(l => {
-      const r = bySid[l.student.id]
-      return !r || !r.ok
+    const failed = rows.filter(r => {
+      const x = bySid[r.sid]
+      return !x || !x.ok
     })
     if (!failed.length) {
-      messages.value.push({ ok: true, text: `✅ ${pairedLaps.value.length} 人成绩已全部上传` })
+      messages.value.push({ ok: true, text: `✅ ${rows.length} 人成绩已全部上传` })
       try { localStorage.removeItem(STORE_KEY) } catch (e) {}
     } else {
-      for (const l of failed) {
-        const r = bySid[l.student.id]
-        messages.value.push({ ok: false, text: `${l.student.name} 上传失败：${r ? (r.reason || '未知原因') : '服务端未确认'}` })
+      for (const r of failed) {
+        const x = bySid[r.sid]
+        messages.value.push({ ok: false, text: `${r.name} 上传失败：${x ? (x.reason || '未知原因') : '服务端未确认'}` })
       }
-      messages.value.push({ ok: true, text: `成功 ${pairedLaps.value.length - failed.length} 人，其余可改后重传` })
+      messages.value.push({ ok: true, text: `成功 ${rows.length - failed.length} 人，其余可改后重传` })
       saveState()
     }
   } catch (e) {
@@ -515,7 +564,16 @@ function restoreState() {
     const st = JSON.parse(raw)
     if (!st || !Array.isArray(st.laps) || !st.laps.length) return
     if (st.schoolId && schoolId.value && st.schoolId !== schoolId.value) return
-    laps.value = st.laps.map(l => ({ ...l, id: ++lapSeq }))
+    // 兼容上一版存档（单人：student 字段）→ 统一成 students 数组 + slots
+    laps.value = st.laps.map(l => {
+      const studs = Array.isArray(l.students) ? l.students : (l.student ? [l.student] : [])
+      return {
+        id: ++lapSeq,
+        timeMs: l.timeMs,
+        students: studs,
+        slots: Math.max(1, Number(l.slots) || 1, studs.length),
+      }
+    })
     if (st.classId) classId.value = st.classId
     if (st.group) group.value = st.group
     mode.value = 'review'
@@ -603,19 +661,28 @@ button:disabled { opacity: .4; }
 .tap-hint { color: #4ade80; font-weight: 700; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .laps { flex: none; max-height: 30vh; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
-.lap-row { flex: none; display: flex; align-items: center; gap: 8px; padding: 0 10px; min-height: clamp(32px, 5vh, 42px); background: #0f172a; border-radius: 8px; border: 1px solid transparent; font-size: clamp(14px, 3.8vw, 17px); }
+.lap-row { flex: none; display: flex; align-items: center; gap: 7px; padding: 4px 8px 4px 10px; min-height: clamp(32px, 5vh, 42px); background: #0f172a; border-radius: 8px; border: 1px solid transparent; font-size: clamp(14px, 3.8vw, 17px); }
 .lap-row.unpaired { border-left: 3px solid #facc15; background: rgba(250,204,21,.05); }
 .lap-row.active { border: 1px solid #facc15; background: rgba(250,204,21,.14); box-shadow: 0 0 0 1px rgba(250,204,21,.55) inset; }
-.lp-no { width: 26px; color: #64748b; text-align: center; flex: none; font-variant-numeric: tabular-nums; }
+.lap-row.tie { border-left-color: #38bdf8; }
+.lp-no { width: 24px; color: #64748b; text-align: center; flex: none; font-variant-numeric: tabular-nums; }
 .lp-time { flex: none; font-variant-numeric: tabular-nums; font-weight: 700; color: #4ade80; }
-.lp-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lp-name.none { color: #facc15; }
-.lp-x { margin: 0; padding: 2px 8px; font-size: 13px; background: #334155; border-radius: 6px; color: #94a3b8; }
+/* 同到标记：这一名次记了几人（共用同一成绩） */
+.tie-x { flex: none; color: #7dd3fc; font-size: .8em; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* 一个名次可挂多人：名字做成可点的 chip，点一下即取消这位 */
+.lp-names { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 3px; }
+.name-chip { margin: 0; padding: 1px 7px; font-size: inherit; font-weight: 600; border-radius: 6px; background: #1e293b; border: 1px solid #334155; color: #e2e8f0; }
+.name-chip:active { background: #7f1d1d; border-color: #b91c1c; }
+.need { color: #facc15; font-size: clamp(12px, 3.2vw, 14px); }
+.lp-plus { flex: none; margin: 0; padding: 0; width: clamp(26px, 7vw, 32px); height: clamp(24px, 6vw, 30px); font-size: clamp(14px, 4vw, 18px); line-height: 1; border-radius: 7px; background: #1e293b; border: 1px solid #3f4d63; color: #8fa3c0; }
+/* 未配满时按钮亮起来，提示"这一名次还能再加一人" */
+.lp-plus.strong { background: #1e3a8a; border-color: #3b82f6; color: #bfdbfe; }
 .lap-empty { color: #475569; font-size: clamp(13px, 3.4vw, 15px); text-align: center; padding: 10px; }
 
 .picker { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 5px; background: #0f172a; border: 1px solid #1e293b; border-radius: 12px; padding: 6px 7px; }
 .picker-head { flex: none; color: #cbd5e1; font-size: clamp(12px, 3.4vw, 14px); display: flex; justify-content: space-between; gap: 8px; }
 .picker-head b { color: #facc15; }
+.tie-tag { color: #7dd3fc; background: rgba(56,189,248,.12); border: 1px solid rgba(56,189,248,.35); border-radius: 5px; padding: 0 5px; font-size: .92em; }
 .picker-left { color: #64748b; flex: none; }
 .picker-grid { flex: 1; min-height: 0; overflow-y: auto; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; align-content: start; }
 .pick-btn { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 8px 2px; border-radius: 10px; background: #1e293b; border: 1px solid #334155; color: #e2e8f0; }
@@ -642,5 +709,10 @@ td.t { font-variant-numeric: tabular-nums; font-weight: 700; color: #4ade80; whi
 .name-ok { color: #e2e8f0; font-weight: 600; }
 .pick-select { width: 100%; padding: 5px 4px; font-size: clamp(13px, 3.4vw, 15px); border-radius: 7px; background: #1e293b; color: #eee; border: 1px solid #334155; }
 .mini { margin: 0; padding: 3px 9px; font-size: 12px; background: #334155; border-radius: 6px; }
+.mini-x { margin: 0 0 0 4px; padding: 1px 5px; font-size: 11px; background: #334155; border-radius: 5px; color: #94a3b8; }
+.st-line { display: flex; align-items: center; gap: 6px; padding: 1px 0; }
+.tie-cell { white-space: nowrap; }
+.tie-cell .mini { display: inline-block; margin: 0 2px; padding: 2px 7px; }
+.tie-num { color: #7dd3fc; font-size: 11px; font-variant-numeric: tabular-nums; }
 .rv-tools { text-align: left; margin: 2px 0 8px; }
 </style>
