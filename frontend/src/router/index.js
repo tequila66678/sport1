@@ -44,6 +44,11 @@ const routes = [
     component: () => import('../views/Run.vue')
   },
   {
+    path: '/run-watch',
+    name: 'RunWatch',
+    component: () => import('../views/RunWatch.vue')
+  },
+  {
     path: '/',
     name: 'Landing',
     component: () => import('../views/Landing.vue')

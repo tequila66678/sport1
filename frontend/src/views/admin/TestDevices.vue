@@ -6,13 +6,15 @@
     </div>
 
     <div class="dev-grid">
-      <div v-for="d in devices" :key="d.key" class="dev-card">
+      <div v-for="d in devices" :key="d.key" :class="['dev-card', { paused: d.paused }]">
         <div class="dev-emoji">{{ d.emoji }}</div>
         <div class="dev-name">{{ d.name }}</div>
         <div v-if="d.unit" class="dev-unit">{{ d.unit }}</div>
+        <div v-if="d.tag" class="dev-tag">{{ d.tag }}</div>
         <div class="dev-desc">{{ d.desc }}</div>
         <div class="dev-hw">🔧 {{ d.hw }}</div>
-        <button class="open-btn" @click="openDevice(d)">进入测试 →</button>
+        <button v-if="!d.paused" class="open-btn" @click="openDevice(d)">进入测试 →</button>
+        <button v-else class="open-btn off" disabled>已暂停</button>
       </div>
     </div>
 
@@ -27,11 +29,22 @@ const devices = [
   {
     key: 'longrun',
     emoji: '🏃',
-    name: '长跑测试',
+    name: '长跑测试（秒表计时）',
     unit: '800米 / 1000米',
-    desc: '终点设备：学生跑完站到镜头前，人脸识别自动记录成绩；男生自动记 1000 米、女生 800 米，识别不到可输学号兜底。',
-    hw: '手机或平板（需摄像头），浏览器打开后用网页即可',
+    desc: '终点计时：每有学生冲线点一次「压线」记下名次与时间，再点该学生姓名配对；名次与配对分开记，连续到线也不漏。按组别（男子1000米 / 女子800米）过滤名单后上传成绩。',
+    hw: '手机或平板（浏览器打开即可，无需摄像头）',
+    url: '/run-watch',
+    tag: '人脸识别暂停使用',
+  },
+  {
+    key: 'longrun-face',
+    emoji: '📷',
+    name: '长跑测试（人脸识别）',
+    unit: '800米 / 1000米',
+    desc: '原终点人脸识别方案：学生跑完站到镜头前自动识别并记录成绩。当前暂停使用，请优先用秒表计时版。',
+    hw: '手机或平板（需摄像头，需先录脸）',
     url: '/run',
+    paused: true,
   },
 ]
 
@@ -66,6 +79,12 @@ function openDevice(d) {
 .dev-emoji { font-size: 40px; line-height: 1; }
 .dev-name { color: #fff; font-size: 19px; font-weight: 700; margin: 12px 0 2px; }
 .dev-unit { color: #a0b8ff; font-size: 13px; font-weight: 600; margin-bottom: 8px; }
+.dev-tag {
+  align-self: flex-start; color: #fcd34d; background: rgba(252,211,77,0.1);
+  border: 1px solid rgba(252,211,77,0.28); border-radius: 6px;
+  font-size: 11.5px; padding: 2px 7px; margin-bottom: 6px;
+}
+.dev-card.paused { opacity: .62; }
 .dev-desc { color: #c0d0f0; font-size: 13.5px; line-height: 1.7; flex: 1; }
 .dev-hw {
   color: #fcd34d; font-size: 12.5px; background: rgba(252,211,77,0.08);
@@ -78,6 +97,7 @@ function openDevice(d) {
   font-size: 15px; font-weight: 600; font-family: inherit;
 }
 .open-btn:hover { filter: brightness(1.1); }
+.open-btn.off { background: #334155; cursor: not-allowed; opacity: .7; }
 .empty { color: #7d8fb9; padding: 30px 0; text-align: center; }
 
 @media (max-width: 767px) {
