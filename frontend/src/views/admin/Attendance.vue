@@ -244,7 +244,7 @@
         <div v-if="!isMobile && excusedChartOption" class="glass-card chart-card">
           <div class="chart-head">
             <span class="chart-title">各班请假比例</span>
-            <span class="chart-hint">单位 % · 分母为该性别应到人次 · 虚线为全校平均 · 班名下方为考勤次数</span>
+            <span class="chart-hint">蓝点男生 · 粉点女生 · 黄点总体 · 两点距离越远男女差距越大 · 虚线为全校平均</span>
           </div>
           <VChart :option="excusedChartOption" autoresize :style="{ height: chartHeight }" />
         </div>
@@ -515,11 +515,11 @@ const detailClassName = computed(() => {
 
 const chartHeight = computed(() => {
   const n = overview.value?.classes?.filter(c => c.session_count > 0).length || 0
-  // 每班三根柱（男 / 女 / 总体），行高需要比单根堆叠宽一些
-  return `${Math.max(220, n * 46 + 90)}px`
+  // 哑铃图每班一行：点 + 连线 + 上下两个数值，行高 44 才不挤
+  return `${Math.max(200, n * 46 + 72)}px`
 })
 
-/** 各班请假率（男 / 女 / 总体三根横柱对比，单位 %）。
+/** 各班请假率（哑铃图：男生点 — 女生点，总体点落在中间，单位 %）。
  *  分母各用各的：男生请假率 = 男生请假人次 / 男生应到人次，女生同理，总体用全班。
  *  只用有签到记录的班级，避免空行撑高图表。 */
 const excusedChartOption = computed(() => {
@@ -529,17 +529,24 @@ const excusedChartOption = computed(() => {
     0,
     ...rows.map(c => Math.max(c.excused_rate || 0, c.excused_male_rate || 0, c.excused_female_rate || 0))
   )
-  // 轴上限动态取整到 5 的倍数：避免全 5% 的班在 0-100 轴上缩成看不清的一小段
+  // 轴上限动态取整到 5 的倍数：避免全 5% 的班在 0-100 轴上缩成看不见
   const axisMax = Math.max(20, Math.ceil((peak + 1) / 5) * 5)
   const avg = overview.value?.summary?.excused_rate || 0
-  const pct = v => (v ? `${v}%` : '')
+  // 统一一位小数，避免 5.0 显示成 5%
+  const pct = v => (v ? `${Number(v).toFixed(1)}%` : '')
+
+  // 每个班的「男 — 女」连线：挂在男生系列上，一次性给 12 条线（比逐点设更快也更稳）
+  const linkLines = rows.map(c => ([
+    { coord: [c.excused_male_rate, c.class_name] },
+    { coord: [c.excused_female_rate, c.class_name] }
+  ]))
 
   return {
     tooltip: {
-      trigger: 'axis',
-      axisPointer: { type: 'shadow' },
-      formatter: (ps) => {
-        const c = rows[ps[0].dataIndex]
+      trigger: 'item',
+      formatter: (p) => {
+        const c = rows.find(r => r.class_name === p.value[1])
+        if (!c) return ''
         return [
           `<b>${c.class_name}</b>`,
           `考勤 ${c.session_count} 次 · 应签到 ${c.expected} 人次`,
@@ -550,11 +557,8 @@ const excusedChartOption = computed(() => {
         ].filter(Boolean).join('<br/>')
       }
     },
-    legend: {
-      data: ['男生请假率', '女生请假率', '总体请假率'],
-      bottom: 0, textStyle: { color: '#b9c7e4', fontSize: 12 }, itemWidth: 10, itemHeight: 10
-    },
-    grid: { left: 10, right: 52, top: 24, bottom: 36, containLabel: true },
+    // 不画图例：颜色含义已写在图表标题行，省下的高度留给行距
+    grid: { left: 10, right: 34, top: 24, bottom: 28, containLabel: true },
     xAxis: {
       type: 'value',
       min: 0,
@@ -577,30 +581,52 @@ const excusedChartOption = computed(() => {
       },
       axisLine: { lineStyle: { color: 'rgba(255,255,255,0.12)' } },
       axisTick: { show: false },
-      // 交替底色把「一个班一组」圈出来，避免三根柱被看成一根分段柱
-      splitArea: { show: true, areaStyle: { color: ['rgba(255,255,255,0.045)', 'transparent'] } }
+      // 交替底色辅助分辨行
+      splitArea: { show: true, areaStyle: { color: ['rgba(255,255,255,0.035)', 'transparent'] } }
     },
     series: [
       {
-        name: '男生请假率', type: 'bar', barWidth: 8, barGap: '85%',
-        data: rows.map(c => c.excused_male_rate),
-        itemStyle: { color: '#3b82f6', borderRadius: [0, 3, 3, 0] },
-        label: { show: true, position: 'right', color: '#93c5fd', fontSize: 10, formatter: p => pct(p.value) }
+        name: '男生', type: 'scatter', symbolSize: 10, z: 5,
+        data: rows.map(c => [c.excused_male_rate, c.class_name]),
+        itemStyle: { color: '#3b82f6', borderColor: '#0f172a', borderWidth: 1 },
+        label: {
+          show: true, position: 'top', distance: 4, color: '#93c5fd', fontSize: 10,
+          formatter: p => pct(p.value[0])
+        },
+        markLine: {
+          silent: true, symbol: 'none', animation: false,
+          lineStyle: { color: 'rgba(148,163,184,.6)', width: 2, type: 'solid' },
+          label: { show: false },
+          data: linkLines
+        }
       },
       {
-        name: '女生请假率', type: 'bar', barWidth: 8,
-        data: rows.map(c => c.excused_female_rate),
-        itemStyle: { color: '#ec4899', borderRadius: [0, 3, 3, 0] },
-        label: { show: true, position: 'right', color: '#f9a8d4', fontSize: 10, formatter: p => pct(p.value) }
+        name: '女生', type: 'scatter', symbolSize: 10, z: 5,
+        data: rows.map(c => [c.excused_female_rate, c.class_name]),
+        itemStyle: { color: '#ec4899', borderColor: '#0f172a', borderWidth: 1 },
+        label: {
+          show: true, position: 'bottom', distance: 4, color: '#f9a8d4', fontSize: 10,
+          formatter: p => pct(p.value[0])
+        }
       },
       {
-        name: '总体请假率', type: 'bar', barWidth: 8,
-        data: rows.map(c => c.excused_rate),
-        itemStyle: { color: '#fbbf24', borderRadius: [0, 3, 3, 0] },
-        label: { show: true, position: 'right', color: '#fbbf24', fontSize: 10, fontWeight: 700, formatter: p => pct(p.value) },
+        name: '总体', type: 'scatter', symbolSize: 12, z: 6,
+        data: rows.map(c => ({
+          value: [c.excused_rate, c.class_name],
+          // 靠右边缘时数值改到点的左侧，避免被 grid 裁掉；其余放点上方
+          label: { position: c.excused_rate / axisMax > 0.82 ? 'left' : 'top' }
+        })),
+        // 黄点压在连线上，描边用卡片底色把它和线分开
+        itemStyle: { color: '#fbbf24', borderColor: '#0f172a', borderWidth: 2 },
+        label: {
+          // 标签放在点上方，不切断连线；与男生数值靠得近时自动上下错开
+          show: true, position: 'top', distance: 4, color: '#fbbf24', fontSize: 10, fontWeight: 700,
+          formatter: p => pct(p.value[0])
+        },
+        labelLayout: { moveOverlap: 'shiftY' },
         markLine: {
           silent: true, symbol: 'none',
-          lineStyle: { color: '#94a3b8', type: 'dashed', width: 1 },
+          lineStyle: { color: '#64748b', type: 'dashed', width: 1 },
           // 竖向 markLine 的 label 默认会沿竖线旋转，这里固定水平、贴在第一行上方
           label: {
             formatter: `全校 ${avg}%`, color: '#cbd5e1', fontSize: 10, rotate: 0,
