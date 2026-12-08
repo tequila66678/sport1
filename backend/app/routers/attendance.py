@@ -417,6 +417,8 @@ def school_overview(
                 "expected": 0, "present": 0, "late": 0, "excused": 0, "absent": 0,
                 "attendance_rate": 0.0, "excused_rate": 0.0,
                 "excused_male": 0, "excused_female": 0, "excused_students": 0,
+                "excused_male_rate": 0.0, "excused_female_rate": 0.0,
+                "expected_male": 0, "expected_female": 0,
             },
             "classes": [],
         }
@@ -486,6 +488,8 @@ def school_overview(
             "present": 0, "late": 0, "excused": 0, "absent": 0,
             "excused_male": 0, "excused_female": 0,
             "absent_male": 0, "absent_female": 0,
+            # 分性别的应到人次（该性别所有状态的记录数），用于算男女各自的请假率
+            "expected_male": 0, "expected_female": 0,
         }
         for cid in class_ids
     }
@@ -495,6 +499,10 @@ def school_overview(
         if cid not in bucket or st not in ("present", "late", "excused", "absent"):
             continue
         bucket[cid][st] += n
+        if g == "M":
+            bucket[cid]["expected_male"] += n
+        elif g == "F":
+            bucket[cid]["expected_female"] += n
         if st == "excused":
             if g == "M":
                 bucket[cid]["excused_male"] += n
@@ -511,6 +519,7 @@ def school_overview(
         "expected", "present", "late", "excused", "absent",
         "excused_male", "excused_female", "absent_male", "absent_female",
         "excused_students", "male", "female", "student_count", "session_count",
+        "expected_male", "expected_female",
     )}
     for c in classes:
         b = bucket[c.id]
@@ -538,11 +547,17 @@ def school_overview(
             "excused_students": excused_students_map.get(c.id, 0),
             "attendance_rate": round(attended / expected * 100, 1) if expected else 0.0,
             "excused_rate": round(b["excused"] / expected * 100, 1) if expected else 0.0,
+            # 男 / 女各自的请假率：分母是该性别自己的应到人次
+            "expected_male": b["expected_male"],
+            "expected_female": b["expected_female"],
+            "excused_male_rate": round(b["excused_male"] / b["expected_male"] * 100, 1) if b["expected_male"] else 0.0,
+            "excused_female_rate": round(b["excused_female"] / b["expected_female"] * 100, 1) if b["expected_female"] else 0.0,
         }
         class_list.append(row)
         for k in ("expected", "present", "late", "excused", "absent",
                   "excused_male", "excused_female", "absent_male", "absent_female",
-                  "excused_students", "male", "female", "student_count", "session_count"):
+                  "excused_students", "male", "female", "student_count", "session_count",
+                  "expected_male", "expected_female"):
             totals[k] += row[k]
 
     expected = totals["expected"]
@@ -564,6 +579,10 @@ def school_overview(
         "female": totals["female"],
         "attendance_rate": round((totals["present"] + totals["late"]) / expected * 100, 1) if expected else 0.0,
         "excused_rate": round(totals["excused"] / expected * 100, 1) if expected else 0.0,
+        "excused_male_rate": round(totals["excused_male"] / totals["expected_male"] * 100, 1) if totals["expected_male"] else 0.0,
+        "excused_female_rate": round(totals["excused_female"] / totals["expected_female"] * 100, 1) if totals["expected_female"] else 0.0,
+        "expected_male": totals["expected_male"],
+        "expected_female": totals["expected_female"],
     }
 
     return {"summary": summary, "classes": class_list}

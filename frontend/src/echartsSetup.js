@@ -8,10 +8,10 @@
  * 这里集中注册全站真正用到的模块，三个图表页共用同一份实例。
  * 新增图表类型时在下面补一行，不要退回 `import 'echarts'`。
  *
- * 当前用法（已全量核对，无 dataZoom / toolbox / markLine / visualMap）：
+ * 当前用法（已全量核对，无 dataZoom / toolbox / visualMap）：
  *   - 折线：学生成绩趋势、统计分析个人追踪、驾驶舱趋势
  *   - 饼图 / 雷达：驾驶舱
- *   - 条形图：签到出勤总览（各班男女请假人次）
+ *   - 条形图：签到出勤总览（各班男/女/总体请假率对比，含 markLine 全校均值线）
  */
 import { use } from 'echarts/core'
 import { LineChart, PieChart, RadarChart, BarChart } from 'echarts/charts'
@@ -21,7 +21,8 @@ import {
   GridComponent,
   LegendComponent,
   PolarComponent,
-  RadarComponent
+  RadarComponent,
+  MarkLineComponent
 } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 
@@ -36,5 +37,6 @@ use([
   LegendComponent,
   PolarComponent,
   RadarComponent,
+  MarkLineComponent,
   CanvasRenderer
 ])
